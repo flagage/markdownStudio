@@ -1,6 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, safeStorage, shell } from 'electron'
 import { readdir, readFile, writeFile, mkdir, stat, lstat, rename, copyFile, rm } from 'node:fs/promises'
-import { constants } from 'node:fs'
+import { constants,fs } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -10,7 +10,6 @@ import { marked } from 'marked'
 import { markedColumnsExtension } from '../shared/columnsMarkdown'
 import { createExportMarked, isMermaidCodeBlock, type ExportDiagram } from '../shared/exportDiagrams'
 import { canWriteFile } from '../shared/fileSaveConflict'
-import { app } from 'electron'
 
 
 type GraphicsMode = 'auto' | 'compatibility' | 'performance'
