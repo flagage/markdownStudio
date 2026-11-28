@@ -11,8 +11,7 @@ import { markedColumnsExtension } from '../shared/columnsMarkdown'
 import { createExportMarked, isMermaidCodeBlock, type ExportDiagram } from '../shared/exportDiagrams'
 import { canWriteFile } from '../shared/fileSaveConflict'
 import { app } from 'electron'
-import fs from 'node:fs'
-import path from 'node:path'
+
 
 type GraphicsMode = 'auto' | 'compatibility' | 'performance'
 
