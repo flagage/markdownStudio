@@ -10,6 +10,11 @@ import { marked } from 'marked'
 import { markedColumnsExtension } from '../shared/columnsMarkdown'
 import { createExportMarked, isMermaidCodeBlock, type ExportDiagram } from '../shared/exportDiagrams'
 import { canWriteFile } from '../shared/fileSaveConflict'
+import { app } from 'electron'
+import fs from 'node:fs'
+import path from 'node:path'
+
+type GraphicsMode = 'auto' | 'compatibility' | 'performance'
 
 marked.use(markedColumnsExtension)
 
@@ -47,6 +52,31 @@ const externalUrlProtocols = new Set(['http:', 'https:', 'mailto:'])
 // Serveurs de partages réseau (UNC) choisis par l’utilisateur : y accéder envoie
 // ses identifiants Windows (NTLM), donc un document ne doit pas pouvoir en imposer un autre.
 const trustedNetworkHosts = new Set<string>()
+
+function getGraphicsMode(): GraphicsMode {
+  const configPath = path.join(
+    app.getPath('userData'),
+    'settings.json'
+  )
+
+  try {
+    const settings = JSON.parse(
+      fs.readFileSync(configPath, 'utf8')
+    )
+
+    if (
+      ['auto', 'compatibility', 'performance']
+        .includes(settings.graphicsMode)
+    ) {
+      return settings.graphicsMode
+    }
+  } catch {
+    // Configuration absente ou invalide
+  }
+
+  return 'auto'
+}
+
 
 function openExternalUrl(url: string): void {
   let protocol: string
@@ -1542,6 +1572,12 @@ if (!hasSingleInstanceLock) {
     queueMarkdownFileFromArguments(commandLine.slice(1))
     showMainWindow()
   })
+
+  const graphicsMode = getGraphicsMode()
+
+  if (graphicsMode === 'compatibility') {
+    app.disableHardwareAcceleration()
+  }
 
   app.whenReady().then(() => {
     // Bloque les images, diagrammes, etc. qui pointent vers un partage réseau imposé par un document.
