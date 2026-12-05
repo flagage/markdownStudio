@@ -10,6 +10,7 @@ import { marked } from 'marked'
 import { markedColumnsExtension } from '../shared/columnsMarkdown'
 import { createExportMarked, isMermaidCodeBlock, type ExportDiagram } from '../shared/exportDiagrams'
 import { canWriteFile } from '../shared/fileSaveConflict'
+import { PasswordVault } from './passwordVault'
 
 
 type GraphicsMode = 'auto' | 'compatibility' | 'performance'
@@ -17,6 +18,7 @@ type GraphicsMode = 'auto' | 'compatibility' | 'performance'
 marked.use(markedColumnsExtension)
 
 let workspaceRoot: string | null = null
+let passwordVault: PasswordVault | null = null
 let lastWorkspaceDirectory = '.'
 let preferencesWrite = Promise.resolve()
 let recentFilesWrite = Promise.resolve()
@@ -164,6 +166,11 @@ function showMainWindow(): void {
 
 function recentMarkdownFilesPath(): string {
   return path.join(app.getPath('userData'), 'recent-files.json')
+}
+
+function getPasswordVault(): PasswordVault {
+  passwordVault ??= new PasswordVault(path.join(app.getPath('userData'), 'password-vault.json'))
+  return passwordVault
 }
 
 function wordpressSettingsPath(): string {
@@ -901,6 +908,25 @@ ipcMain.handle(
   (_event, markdown: string, markdownPath: string, diagrams: unknown) =>
     publishWordPressDraft(markdown, markdownPath, diagrams)
 )
+ipcMain.handle('password-vault:status', () => getPasswordVault().status())
+ipcMain.handle(
+  'password-vault:initialize',
+  (_event, masterPassword: string) => getPasswordVault().initialize(masterPassword)
+)
+ipcMain.handle(
+  'password-vault:unlock',
+  (_event, masterPassword: string) => getPasswordVault().unlock(masterPassword)
+)
+ipcMain.handle('password-vault:lock', () => getPasswordVault().lock())
+ipcMain.handle('password-vault:list', () => getPasswordVault().list())
+ipcMain.handle(
+  'password-vault:save',
+  (_event, entry: unknown) => getPasswordVault().save(entry)
+)
+ipcMain.handle(
+  'password-vault:delete',
+  (_event, id: unknown) => getPasswordVault().delete(id)
+)
 
 async function embedLocalImages(
   html: string,
@@ -1598,5 +1624,6 @@ if (!hasSingleInstanceLock) {
 }
 
 app.on('window-all-closed', () => {
+  void passwordVault?.lock()
   if (process.platform !== 'darwin') app.quit()
 })

@@ -139,7 +139,14 @@ describe('App document workflows', () => {
       saveWordPressSettings: vi.fn(),
       publishWordPressDraft: vi.fn(),
       createTemplate: vi.fn(),
-      deleteTemplate: vi.fn()
+      deleteTemplate: vi.fn(),
+      passwordVaultStatus: vi.fn().mockResolvedValue({ initialized: false }),
+      passwordVaultInitialize: vi.fn(),
+      passwordVaultUnlock: vi.fn(),
+      passwordVaultLock: vi.fn(),
+      passwordVaultList: vi.fn().mockResolvedValue([]),
+      passwordVaultSave: vi.fn().mockResolvedValue([]),
+      passwordVaultDelete: vi.fn().mockResolvedValue([])
     }
 
     await act(async () => {

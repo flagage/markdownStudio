@@ -102,5 +102,19 @@ contextBridge.exposeInMainWorld('workspace', {
   listTemplates: () => ipcRenderer.invoke('templates:list'),
   createTemplate: (name: string, content: string) =>
     ipcRenderer.invoke('templates:create', name, content),
-  deleteTemplate: (id: string) => ipcRenderer.invoke('templates:delete', id)
+  deleteTemplate: (id: string) => ipcRenderer.invoke('templates:delete', id),
+  passwordVaultStatus: () =>
+    ipcRenderer.invoke('password-vault:status') as Promise<{ initialized: boolean }>,
+  passwordVaultInitialize: (masterPassword: string) =>
+    ipcRenderer.invoke('password-vault:initialize', masterPassword) as Promise<void>,
+  passwordVaultUnlock: (masterPassword: string) =>
+    ipcRenderer.invoke('password-vault:unlock', masterPassword) as Promise<void>,
+  passwordVaultLock: () =>
+    ipcRenderer.invoke('password-vault:lock') as Promise<void>,
+  passwordVaultList: () =>
+    ipcRenderer.invoke('password-vault:list') as Promise<PasswordVaultEntry[]>,
+  passwordVaultSave: (entry: Omit<PasswordVaultEntry, 'id'> & { id?: string }) =>
+    ipcRenderer.invoke('password-vault:save', entry) as Promise<PasswordVaultEntry[]>,
+  passwordVaultDelete: (id: string) =>
+    ipcRenderer.invoke('password-vault:delete', id) as Promise<PasswordVaultEntry[]>
 })
