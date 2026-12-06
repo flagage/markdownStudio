@@ -43,6 +43,15 @@ interface WordPressSettingsSummary {
   configured: boolean
 }
 
+interface PasswordVaultEntry {
+  id: string
+  service: string
+  username: string
+  password: string
+  url: string
+  notes: string
+}
+
 interface Window {
   workspace: {
     select: () => Promise<WorkspaceInfo | null>
@@ -115,5 +124,13 @@ interface Window {
     listTemplates: () => Promise<UserTemplate[]>
     createTemplate: (name: string, content: string) => Promise<UserTemplate[]>
     deleteTemplate: (id: string) => Promise<UserTemplate[]>
+    passwordVaultStatus: () => Promise<{ initialized: boolean }>
+    passwordVaultInitialize: (masterPassword: string) => Promise<void>
+    passwordVaultUnlock: (masterPassword: string) => Promise<void>
+    passwordVaultLock: () => Promise<void>
+    passwordVaultList: () => Promise<PasswordVaultEntry[]>
+    passwordVaultSave: (entry: Omit<PasswordVaultEntry, 'id'> & { id?: string }) =>
+      Promise<PasswordVaultEntry[]>
+    passwordVaultDelete: (id: string) => Promise<PasswordVaultEntry[]>
   }
 }

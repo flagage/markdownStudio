@@ -5,6 +5,7 @@ import { renderMermaidDiagramsForExport } from './mermaidExport'
 import AppMenu from './AppMenu'
 import Icon from './Icons'
 import MarkdownHelp from './MarkdownHelp'
+import PasswordVault from './PasswordVault'
 import {
   clearRecoveryDraft,
   getRecoveryDraftKey,
@@ -145,6 +146,7 @@ export default function App() {
   const [templateDraft, setTemplateDraft] = useState<TemplateDraft | null>(null)
   const [templateError, setTemplateError] = useState<string | null>(null)
   const [savingTemplate, setSavingTemplate] = useState(false)
+  const [passwordVaultOpen, setPasswordVaultOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [wordpressSettingsOpen, setWordpressSettingsOpen] = useState(false)
   const [wordpressSiteUrl, setWordpressSiteUrl] = useState('')
@@ -225,6 +227,19 @@ export default function App() {
       setEntries(nextEntries)
       setDirectory(path)
       setError(null)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason))
+    }
+  }
+
+  async function togglePasswordVault() {
+    if (!passwordVaultOpen) {
+      setPasswordVaultOpen(true)
+      return
+    }
+    try {
+      await window.workspace.passwordVaultLock()
+      setPasswordVaultOpen(false)
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason))
     }
@@ -1314,7 +1329,12 @@ export default function App() {
           onWordPressSettings={() => void openWordpressSettings()}
         />
         <div className="document-title">
-          {activeDocument ? (
+          {passwordVaultOpen ? (
+            <>
+              <Icon name="lock" />
+              <span className="document-title-name">Coffre de mots de passe</span>
+            </>
+          ) : activeDocument ? (
             <>
               <Icon name="file" />
               <span className="document-title-name">{activeDocument.path.split(/[\\/]/).at(-1)}</span>
@@ -1387,6 +1407,17 @@ export default function App() {
               <Icon name="folder" />
               <span className="sidebar-workspace-name">{workspace?.name ?? 'Explorateur'}</span>
             </span>
+          </div>
+          <div className="sidebar-vault">
+            <button
+              type="button"
+              className={`sidebar-vault-button ${passwordVaultOpen ? 'selected' : ''}`}
+              aria-current={passwordVaultOpen ? 'page' : undefined}
+              onClick={() => void togglePasswordVault()}
+            >
+              <Icon name="lock" />
+              <span>Coffre de mots de passe</span>
+            </button>
           </div>
           {workspace ? (
             <>
@@ -1506,7 +1537,9 @@ export default function App() {
         </aside>
 
         <section className={`editor-area ${splitView ? 'split-editor-area' : ''}`}>
-          {documents.length > 0 ? (
+          {passwordVaultOpen ? (
+            <PasswordVault />
+          ) : documents.length > 0 ? (
             <div className="documents-workspace">
               <div className="document-tabs" role="tablist" aria-label="Fichiers ouverts">
                 {documents.map((document) => {
