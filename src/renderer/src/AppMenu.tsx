@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import packageInfo from '../../../package.json'
 import Icon, { type IconName } from './Icons'
 
 interface AppMenuProps {
@@ -28,9 +29,46 @@ interface MenuItem {
   action: () => void
 }
 
+interface GitHubRelease {
+  tag_name: string
+  html_url: string
+  assets: Array<{
+    name: string
+    browser_download_url: string
+  }>
+}
+
+function parseVersion(value: string): number[] | null {
+  const match = /^v?(\d+)\.(\d+)\.(\d+)(?:[-+][\w.-]+)?$/.exec(value)
+  return match ? match.slice(1, 4).map(Number) : null
+}
+
+function isNewerVersion(candidate: string, current: string): boolean {
+  const candidateParts = parseVersion(candidate)
+  const currentParts = parseVersion(current)
+  if (!candidateParts || !currentParts) return false
+  for (let index = 0; index < candidateParts.length; index += 1) {
+    if (candidateParts[index] !== currentParts[index]) {
+      return candidateParts[index] > currentParts[index]
+    }
+  }
+  return false
+}
+
+function isTrustedReleaseUrl(value: string): boolean {
+  try {
+    const url = new URL(value)
+    return url.protocol === 'https:' && url.hostname === 'github.com' &&
+      url.pathname.startsWith('/flagage/markdownStudio/releases/')
+  } catch {
+    return false
+  }
+}
+
 export default function AppMenu(props: AppMenuProps) {
   const [open, setOpen] = useState(false)
   const [recentFiles, setRecentFiles] = useState<string[]>([])
+  const [checkingUpdates, setCheckingUpdates] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
 
@@ -57,6 +95,60 @@ export default function AppMenu(props: AppMenuProps) {
   function run(action: () => void) {
     setOpen(false)
     action()
+  }
+
+  async function checkForUpdates() {
+    if (checkingUpdates) return
+    setCheckingUpdates(true)
+    try {
+      const response = await fetch(
+        'https://api.github.com/repos/flagage/markdownStudio/releases/latest',
+        { headers: { Accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(15_000) }
+      )
+      if (!response.ok) throw new Error(`GitHub a répondu avec le statut ${response.status}.`)
+      const release: GitHubRelease = await response.json()
+      if (!release || typeof release.tag_name !== 'string' ||
+        typeof release.html_url !== 'string' || !Array.isArray(release.assets)) {
+        throw new Error('Les informations de la dernière version sont invalides.')
+      }
+      const currentVersion = packageInfo.version
+      const latestVersion = release.tag_name.replace(/^v/, '')
+      if (!isNewerVersion(latestVersion, currentVersion)) {
+        window.alert(`MarkdownStudio est à jour (version ${currentVersion}).`)
+        return
+      }
+
+      const platform = window.navigator.platform.toLowerCase()
+      const asset = platform.startsWith('win')
+        ? release.assets.find((item) => item.name.toLowerCase().endsWith('.exe'))
+        : platform.includes('linux')
+          ? release.assets.find((item) => item.name.toLowerCase().endsWith('.appimage')) ??
+            release.assets.find((item) => item.name.toLowerCase().endsWith('.deb'))
+          : undefined
+      const downloadUrl = asset?.browser_download_url
+      if (!downloadUrl || !isTrustedReleaseUrl(downloadUrl)) {
+        if (!isTrustedReleaseUrl(release.html_url)) {
+          throw new Error('Le lien de la version publiée n’est pas valide.')
+        }
+        window.alert(
+          `La version ${latestVersion} est disponible, mais aucun installateur compatible n’a été trouvé. ` +
+          'La page de la version va s’ouvrir.'
+        )
+        window.open(release.html_url, '_blank', 'noopener,noreferrer')
+        return
+      }
+
+      if (window.confirm(
+        `La version ${latestVersion} est disponible (version actuelle : ${currentVersion}). ` +
+        'Télécharger l’installateur ? Il faudra ensuite le lancer pour terminer la mise à jour.'
+      )) {
+        window.open(downloadUrl, '_blank', 'noopener,noreferrer')
+      }
+    } catch (reason) {
+      window.alert(`Impossible de vérifier les mises à jour : ${reason instanceof Error ? reason.message : String(reason)}`)
+    } finally {
+      setCheckingUpdates(false)
+    }
   }
 
   function moveFocus(event: React.KeyboardEvent<HTMLDivElement>) {
@@ -145,6 +237,18 @@ export default function AppMenu(props: AppMenuProps) {
             <button type="button" role="menuitem" onClick={() => run(props.onMarkdownHelp)}>
               <Icon name="help" />
               <span className="app-menu-label">Aide Markdown</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              disabled={checkingUpdates}
+              onClick={() => {
+                setOpen(false)
+                void checkForUpdates()
+              }}
+            >
+              <Icon name="settings" />
+              <span className="app-menu-label">{checkingUpdates ? 'Recherche de mises à jour…' : 'Mise à jour…'}</span>
             </button>
           </div>
           <div className="app-menu-recent">
