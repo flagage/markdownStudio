@@ -9,6 +9,7 @@ import type { NodeViewProps } from '@tiptap/core'
 import { Fragment } from '@tiptap/pm/model'
 import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
+import type { EditorView } from '@tiptap/pm/view'
 import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table'
 import Image, { inputRegex as imageInputRegex } from '@tiptap/extension-image'
 import type { ImageOptions } from '@tiptap/extension-image'
@@ -243,6 +244,22 @@ const MarkdownCodeBlock = CodeBlock.extend({
     return ReactNodeViewRenderer(MermaidCodeBlockView)
   }
 })
+
+export function handleMermaidTabKey(view: EditorView, event: KeyboardEvent): boolean {
+  if (event.key !== 'Tab' || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) {
+    return false
+  }
+
+  const { $from } = view.state.selection
+  const inMermaidCodeBlock = Array.from({ length: $from.depth }, (_, index) => $from.node(index + 1))
+    .some((node) => node.type.name === 'codeBlock' && node.attrs.language === 'mermaid')
+
+  if (!inMermaidCodeBlock) return false
+
+  event.preventDefault()
+  view.dispatch(view.state.tr.insertText('\t'))
+  return true
+}
 
 const MarkdownColumn = TiptapNode.create({
   name: 'markdownColumn',
@@ -630,6 +647,7 @@ export default function MarkdownEditor({
         spellcheck: 'true',
         'aria-label': 'Éditeur Markdown'
       },
+      handleKeyDown: handleMermaidTabKey,
       handlePaste: (view, event) => {
         const file = getPastedImage(event)
         if (!file) return false
