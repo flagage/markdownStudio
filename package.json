@@ -1,6 +1,6 @@
 {
   "name": "plumelier",
-  "version": "0.3.1",
+  "version": "3.0.5",
   "productName": "Plumelier",
   "description": "Editeur Markdown de bureau avec prise en charge de Mermaid",
   "author": "Fred <fred@lagage.fr>",
@@ -100,6 +100,18 @@
       "createStartMenuShortcut": true,
       "shortcutName": "Plumelier"
     }
+  },
+  "overrides": {
+    "@electron/asar": "4.3.2",
+    "@electron/universal": {
+      "minimatch": "11.0.12"
+    },
+    "app-builder-lib": {
+      "minimatch": "11.0.12"
+    },
+    "image-size": "2.3.0",
+    "rimraf": "6.1.4",
+    "tar": "8.1.7"
   },
   "allowScripts": {
     "electron-winstaller@5.4.0": true

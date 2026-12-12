@@ -7,9 +7,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('./MermaidDiagram', () => ({ default: () => null }))
 
-import { handleMermaidTabKey } from './MarkdownEditor'
+import { handleEditorTabKey } from './MarkdownEditor'
 
-describe('handleMermaidTabKey', () => {
+describe('handleEditorTabKey', () => {
   let editor: Editor | undefined
 
   afterEach(() => {
@@ -32,27 +32,21 @@ describe('handleMermaidTabKey', () => {
     })
     const event = new KeyboardEvent('keydown', { key: 'Tab', cancelable: true })
 
-    expect(handleMermaidTabKey(editor.view, event)).toBe(true)
+    expect(handleEditorTabKey(editor.view, event)).toBe(true)
     expect(event.defaultPrevented).toBe(true)
     expect(editor.state.doc.firstChild?.textContent).toBe('\tflowchart LR')
   })
 
-  it('leaves Tab navigation unchanged outside Mermaid code blocks', () => {
+  it('inserts a tab in regular Markdown instead of moving focus', () => {
     editor = new Editor({
       element: document.createElement('div'),
       extensions: [StarterKit.configure({ codeBlock: false }), CodeBlock],
-      content: {
-        type: 'doc',
-        content: [{
-          type: 'codeBlock',
-          content: [{ type: 'text', text: 'ordinary code' }]
-        }]
-      }
+      content: '<p>ordinary text</p>'
     })
     const event = new KeyboardEvent('keydown', { key: 'Tab', cancelable: true })
 
-    expect(handleMermaidTabKey(editor.view, event)).toBe(false)
-    expect(event.defaultPrevented).toBe(false)
-    expect(editor.state.doc.firstChild?.textContent).toBe('ordinary code')
+    expect(handleEditorTabKey(editor.view, event)).toBe(true)
+    expect(event.defaultPrevented).toBe(true)
+    expect(editor.state.doc.firstChild?.textContent).toBe('\tordinary text')
   })
 })

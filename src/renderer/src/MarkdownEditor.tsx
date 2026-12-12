@@ -5,7 +5,7 @@ import { Markdown } from '@tiptap/markdown'
 import { EditorContent, NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, useEditor } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import { Extension, InputRule, mergeAttributes, Node as TiptapNode } from '@tiptap/core'
-import type { NodeViewProps } from '@tiptap/core'
+import type { Editor as TiptapEditor, NodeViewProps } from '@tiptap/core'
 import { Fragment } from '@tiptap/pm/model'
 import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
@@ -19,7 +19,14 @@ import { convertEmojiShortcodes, getEmojiShortcode } from './markdownEmoji'
 import MermaidDiagram from './MermaidDiagram'
 import { getMermaidSyntaxHelp, mermaidTemplates } from './mermaidTemplates'
 import { markdownColumnsTokenizer } from '../../shared/columnsMarkdown'
-import { analyzeFrenchText, type FrenchCorrection } from './frenchWritingAssistant'
+import {
+  analyzeFrenchText,
+  findFrenchLearningAnchorOffset,
+  FRENCH_LEARNING_MAX_CHARS,
+  FRENCH_LEARNING_MAX_LINES,
+  getFrenchLearningWindow,
+  type FrenchCorrection
+} from './frenchWritingAssistant'
 
 interface SearchHighlightState {
   query: string
@@ -30,27 +37,91 @@ const searchHighlightPluginKey = new PluginKey<SearchHighlightState>('searchHigh
 
 const frenchCorrectionHighlightPluginKey = new PluginKey<DecorationSet>('frenchCorrectionHighlight')
 
+const FRENCH_CORRECTION_DEBOUNCE_MS = 250
+
+interface FrenchCorrectionHighlightMeta {
+  corrections: FrenchCorrection[]
+  position: number
+}
+
+function getFrenchLearningCursorOffset(editor: TiptapEditor, markdown: string, position: number): number {
+  const doc = editor.state.doc
+  const safePosition = Math.max(0, Math.min(doc.content.size, position))
+  const resolvedPosition = doc.resolve(safePosition)
+  const textblock = resolvedPosition.parent
+  const approximateOffset = doc.content.size > 0
+    ? safePosition / doc.content.size * markdown.length
+    : 0
+
+  if (!textblock.isTextblock) return approximateOffset
+
+  const textContent = textblock.textContent
+  let anchor = ''
+  let cursorInAnchor = resolvedPosition.parentOffset
+  if (textContent.length > 512) {
+    const anchorStart = Math.max(0, resolvedPosition.parentOffset - 64)
+    const anchorEnd = Math.min(textContent.length, resolvedPosition.parentOffset + 64)
+    anchor = textContent.slice(anchorStart, anchorEnd)
+    cursorInAnchor = resolvedPosition.parentOffset - anchorStart
+  } else {
+    anchor = editor.markdown?.serialize(textblock.toJSON()) ?? textContent
+    const partialMarkdown = editor.markdown?.serialize(
+      textblock.cut(0, resolvedPosition.parentOffset).toJSON()
+    ) ?? textContent.slice(0, resolvedPosition.parentOffset)
+    cursorInAnchor = 0
+    while (
+      cursorInAnchor < anchor.length &&
+      cursorInAnchor < partialMarkdown.length &&
+      anchor[cursorInAnchor] === partialMarkdown[cursorInAnchor]
+    ) {
+      cursorInAnchor += 1
+    }
+  }
+
+  const anchorOffset = findFrenchLearningAnchorOffset(
+    markdown,
+    anchor,
+    approximateOffset - cursorInAnchor
+  )
+  return Math.max(0, Math.min(markdown.length, anchorOffset + cursorInAnchor))
+}
+
 function createFrenchCorrectionDecorations(
   doc: Parameters<typeof DecorationSet.create>[0],
-  corrections: FrenchCorrection[]
+  corrections: FrenchCorrection[],
+  position: number
 ) {
+  if (corrections.length === 0) return DecorationSet.empty
+
   const remaining = new Map<string, number>()
   const decorations: Decoration[] = []
-
-  doc.descendants((node, position) => {
+  let scannedCharacters = 0
+  const scanStart = Math.max(0, position - Math.floor(FRENCH_LEARNING_MAX_CHARS / 2))
+  const scanEnd = Math.min(doc.content.size, scanStart + FRENCH_LEARNING_MAX_CHARS + FRENCH_LEARNING_MAX_LINES * 4)
+  doc.nodesBetween(scanStart, scanEnd, (node, nodePosition) => {
     if (!node.isTextblock) return
     node.descendants((child, childPosition) => {
       if (!child.isText || !child.text) return
-      const textPosition = position + 1 + childPosition
+      if (scannedCharacters >= FRENCH_LEARNING_MAX_CHARS) return false
+      const textPosition = nodePosition + 1 + childPosition
+      const startInText = Math.max(0, scanStart - textPosition)
+      const endInText = Math.min(
+        child.text.length,
+        scanEnd - textPosition,
+        startInText + FRENCH_LEARNING_MAX_CHARS - scannedCharacters
+      )
+      if (endInText <= startInText) return
+      const text = child.text.slice(startInText, endInText)
+      scannedCharacters += text.length
       for (const correction of corrections) {
         const word = correction.original
         if (!word) continue
         const occurrence = remaining.get(correction.id) ?? 0
-        const fromInText = child.text.indexOf(word, occurrence)
+        const fromInText = text.indexOf(word, occurrence)
         if (fromInText < 0) continue
         decorations.push(Decoration.inline(
-          textPosition + fromInText,
-          textPosition + fromInText + word.length,
+          textPosition + startInText + fromInText,
+          textPosition + startInText + fromInText + word.length,
           {
             class: `french-correction-highlight correction-${correction.category}`,
             title: `${correction.category} : ${correction.explanation}`
@@ -58,6 +129,7 @@ function createFrenchCorrectionDecorations(
         ))
         remaining.set(correction.id, fromInText + word.length)
       }
+      return scannedCharacters < FRENCH_LEARNING_MAX_CHARS
     })
   })
 
@@ -73,9 +145,10 @@ const FrenchCorrectionHighlight = Extension.create({
       state: {
         init: () => DecorationSet.empty,
         apply: (transaction, current, _oldState, newState) => {
-          const corrections: unknown = transaction.getMeta(frenchCorrectionHighlightPluginKey)
-          if (Array.isArray(corrections)) {
-            return createFrenchCorrectionDecorations(newState.doc, corrections as FrenchCorrection[])
+          const update: unknown = transaction.getMeta(frenchCorrectionHighlightPluginKey)
+          if (update && typeof update === 'object' && 'corrections' in update) {
+            const highlight = update as FrenchCorrectionHighlightMeta
+            return createFrenchCorrectionDecorations(newState.doc, highlight.corrections, highlight.position)
           }
           return transaction.docChanged
             ? current.map(transaction.mapping, newState.doc)
@@ -209,8 +282,8 @@ function MermaidCodeBlockView({ node }: NodeViewProps) {
             <p>
               {syntaxHelp
                 ? syntaxHelp.syntax.split('`').map((part, index) =>
-                    index % 2 === 1 ? <code key={index}>{part}</code> : part
-                  )
+                  index % 2 === 1 ? <code key={index}>{part}</code> : part
+                )
                 : 'Commence par le mot-clé du type de diagramme, puis ajoute une instruction par ligne.'}
             </p>
             {syntaxHelp?.sections?.map((section, index) => (
@@ -245,16 +318,10 @@ const MarkdownCodeBlock = CodeBlock.extend({
   }
 })
 
-export function handleMermaidTabKey(view: EditorView, event: KeyboardEvent): boolean {
+export function handleEditorTabKey(view: EditorView, event: KeyboardEvent): boolean {
   if (event.key !== 'Tab' || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) {
     return false
   }
-
-  const { $from } = view.state.selection
-  const inMermaidCodeBlock = Array.from({ length: $from.depth }, (_, index) => $from.node(index + 1))
-    .some((node) => node.type.name === 'codeBlock' && node.attrs.language === 'mermaid')
-
-  if (!inMermaidCodeBlock) return false
 
   event.preventDefault()
   view.dispatch(view.state.tr.insertText('\t'))
@@ -583,15 +650,13 @@ export default function MarkdownEditor({
   const [correctionMode, setCorrectionMode] = useState(() =>
     window.localStorage.getItem('markdown-studio-french-correction') === 'true'
   )
+  const [frenchCorrections, setFrenchCorrections] = useState<FrenchCorrection[]>([])
+  const [learningCursorPosition, setLearningCursorPosition] = useState(0)
   const [ignoredCorrections, setIgnoredCorrections] = useState<Set<string>>(new Set())
   const rawMarkdownEditorRef = useRef<HTMLTextAreaElement>(null)
   const documentOutline = useMemo(() => parseMarkdownHeadings(value), [value])
-  const frenchCorrections = useMemo(
-    () => correctionMode ? analyzeFrenchText(value) : [],
-    [correctionMode, value]
-  )
   const visibleFrenchCorrections = frenchCorrections.filter(
-    (correction) => !ignoredCorrections.has(correction.id)
+    (correction) => correctionMode && !ignoredCorrections.has(correction.id)
   )
   // L’éditeur garde ses options du premier rendu : le collage lit le document courant ici.
   const pasteTargetRef = useRef({ documentPath, external })
@@ -640,6 +705,9 @@ export default function MarkdownEditor({
     extensions,
     content: normalizeCodeFenceIndentation(convertEmojiShortcodes(value)),
     contentType: 'markdown',
+    onSelectionUpdate: ({ editor: currentEditor }) => {
+      setLearningCursorPosition(currentEditor.state.selection.from)
+    },
     onUpdate: ({ editor: currentEditor }) => onChange(currentEditor.getMarkdown()),
     editorProps: {
       attributes: {
@@ -647,7 +715,7 @@ export default function MarkdownEditor({
         spellcheck: 'true',
         'aria-label': 'Éditeur Markdown'
       },
-      handleKeyDown: handleMermaidTabKey,
+      handleKeyDown: handleEditorTabKey,
       handlePaste: (view, event) => {
         const file = getPastedImage(event)
         if (!file) return false
@@ -664,10 +732,45 @@ export default function MarkdownEditor({
   }, [extensions])
 
   useEffect(() => {
+    if (!correctionMode) {
+      setFrenchCorrections([])
+      return
+    }
+
+    const timeoutId = window.setTimeout(() => {
+      const cursorOffset = rawMarkdownMode || !editor
+        ? learningCursorPosition
+        : getFrenchLearningCursorOffset(editor, value, learningCursorPosition)
+      const learningWindow = getFrenchLearningWindow(value, cursorOffset)
+      const corrections = analyzeFrenchText(learningWindow.text).map((correction) => {
+        const from = learningWindow.offset + correction.from
+        return {
+          ...correction,
+          id: `${from}-${correction.original}-${correction.replacement}-${correction.category}`,
+          from,
+          to: learningWindow.offset + correction.to
+        }
+      })
+      setFrenchCorrections(corrections)
+    }, FRENCH_CORRECTION_DEBOUNCE_MS)
+
+    return () => window.clearTimeout(timeoutId)
+  }, [correctionMode, editor, learningCursorPosition, rawMarkdownMode, value])
+
+  useEffect(() => {
     if (!editor || !autoFocus) return
     editor.commands.focus('end')
     onAutoFocus?.()
   }, [autoFocus, editor])
+
+  useEffect(() => {
+    if (rawMarkdownMode) {
+      setLearningCursorPosition(rawMarkdownEditorRef.current?.selectionStart ?? 0)
+      return
+    }
+    if (!editor) return
+    setLearningCursorPosition(editor.state.selection.from)
+  }, [editor, rawMarkdownMode])
 
   useEffect(() => {
     const parsedMarkdown = convertEmojiShortcodes(value)
@@ -689,9 +792,12 @@ export default function MarkdownEditor({
   useEffect(() => {
     if (!editor) return
     editor.view.dispatch(
-      editor.state.tr.setMeta(frenchCorrectionHighlightPluginKey, visibleFrenchCorrections)
+      editor.state.tr.setMeta(frenchCorrectionHighlightPluginKey, {
+        corrections: rawMarkdownMode ? [] : visibleFrenchCorrections,
+        position: editor.state.selection.from
+      } satisfies FrenchCorrectionHighlightMeta)
     )
-  }, [editor, visibleFrenchCorrections])
+  }, [editor, rawMarkdownMode, visibleFrenchCorrections])
 
   useEffect(() => {
     if (!editor || !findRequest?.query) return
@@ -898,8 +1004,7 @@ export default function MarkdownEditor({
       setContextMenu(null)
     } catch (reason) {
       setContextMenuError(
-        `Impossible de ${cut ? 'couper' : 'copier'} la sélection : ${
-          reason instanceof Error ? reason.message : String(reason)
+        `Impossible de ${cut ? 'couper' : 'copier'} la sélection : ${reason instanceof Error ? reason.message : String(reason)
         }`
       )
     }
@@ -916,8 +1021,7 @@ export default function MarkdownEditor({
       setContextMenu(null)
     } catch (reason) {
       setContextMenuError(
-        `Impossible de lire le presse-papiers : ${
-          reason instanceof Error ? reason.message : String(reason)
+        `Impossible de lire le presse-papiers : ${reason instanceof Error ? reason.message : String(reason)
         }`
       )
     }
@@ -1010,7 +1114,7 @@ export default function MarkdownEditor({
       <div className="french-correction-header">
         <div>
           <strong>Mode apprentissage</strong>
-          <span>Analyse locale · aucune donnée envoyée</span>
+          <span>Analyse locale autour du curseur · 20 lignes max.</span>
         </div>
         <span className="french-correction-count" aria-live="polite">
           {visibleFrenchCorrections.length}
@@ -1131,7 +1235,11 @@ export default function MarkdownEditor({
                 aria-label="Markdown brut"
                 spellCheck={false}
                 value={value}
-                onChange={(event) => onChange(event.target.value)}
+                onChange={(event) => {
+                  setLearningCursorPosition(event.currentTarget.selectionStart)
+                  onChange(event.target.value)
+                }}
+                onSelect={(event) => setLearningCursorPosition(event.currentTarget.selectionStart)}
                 onPaste={(event) => {
                   const file = getPastedImage(event)
                   if (!file) return
@@ -1153,164 +1261,164 @@ export default function MarkdownEditor({
           </div>
         ) : (
           <div className={`writing-correction-layout ${correctionMode ? 'with-corrections' : ''}`}>
-          <div className="visual-editor-surface" onContextMenu={showContextMenu}>
-            <div className="visual-editor-main">
-              <EditorContent editor={editor} />
-            </div>
-            {contextMenu && (
-              <div
-                className="editor-context-menu"
-                role="menu"
-                style={{ left: contextMenu.x, top: contextMenu.y }}
-              >
-                {contextMenu.inTable && (
-                  <div className="context-menu-group">
-                    <div className="context-menu-heading">Tableau</div>
-                    <button type="button" role="menuitem" onMouseDown={(event) => event.preventDefault()} onClick={() => runTableAction(() => editor.chain().focus().addRowBefore().run())}>
-                      Ajouter une ligne au-dessus
-                    </button>
-                    <button type="button" role="menuitem" onMouseDown={(event) => event.preventDefault()} onClick={() => runTableAction(() => editor.chain().focus().addRowAfter().run())}>
-                      Ajouter une ligne en dessous
-                    </button>
-                    <button type="button" role="menuitem" onMouseDown={(event) => event.preventDefault()} onClick={() => runTableAction(() => editor.chain().focus().deleteRow().run())}>
-                      Retirer la ligne
-                    </button>
-                    <div className="context-menu-divider" />
-                    <button type="button" role="menuitem" onMouseDown={(event) => event.preventDefault()} onClick={() => runTableAction(() => editor.chain().focus().addColumnBefore().run())}>
-                      Ajouter une colonne à gauche
-                    </button>
-                    <button type="button" role="menuitem" onMouseDown={(event) => event.preventDefault()} onClick={() => runTableAction(() => editor.chain().focus().addColumnAfter().run())}>
-                      Ajouter une colonne à droite
-                    </button>
-                    <button type="button" role="menuitem" onMouseDown={(event) => event.preventDefault()} onClick={() => runTableAction(() => editor.chain().focus().deleteColumn().run())}>
-                      Retirer la colonne
-                    </button>
-                    <button type="button" role="menuitem" onMouseDown={(event) => event.preventDefault()} onClick={() => runTableAction(() => editor.chain().focus().deleteTable().run())}>
-                      Supprimer le tableau
-                    </button>
-                  </div>
-                )}
-                <div className="context-menu-group">
-                  <div className="context-menu-heading">Presse-papiers</div>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    disabled={!contextMenu.hasSelection}
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => void copySelection()}
-                  >
-                    Copier
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    disabled={!contextMenu.hasSelection}
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => void copySelection(true)}
-                  >
-                    Couper
-                  </button>
-                  <button type="button" role="menuitem" onMouseDown={(event) => event.preventDefault()} onClick={() => void pasteFromClipboard()}>
-                    Coller
-                  </button>
-                </div>
-                <div className="context-menu-divider" />
-                <div className="context-menu-group">
-                  <div className="context-menu-heading">Insertion</div>
-                  <button type="button" role="menuitem" onMouseDown={(event) => event.preventDefault()} onClick={() => runTableAction(() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run())}>
-                    Insérer un tableau
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={insertColumns}
-                  >
-                    Insérer deux colonnes de texte
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => {
-                      setSelectedMermaidTemplateId('flowchart-v2')
-                      setContextMenu(null)
-                      setMermaidPickerOpen(true)
-                    }}
-                  >
-                    <span className="context-menu-icon">◇</span>
-                    Insérer un modèle Mermaid…
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => {
-                      setContextMenu(null)
-                      void insertImageFromFile()
-                    }}
-                  >
-                    Insérer une image…
-                  </button>
-                </div>
-                {contextMenuError && <div className="context-menu-error" role="alert">{contextMenuError}</div>}
+            <div className="visual-editor-surface" onContextMenu={showContextMenu}>
+              <div className="visual-editor-main">
+                <EditorContent editor={editor} />
               </div>
-            )}
-            {mermaidPickerOpen && (
-              <div className="mermaid-picker-backdrop">
-                <section
-                  className="mermaid-picker"
-                  role="dialog"
-                  aria-modal="true"
-                  aria-labelledby="mermaid-picker-title"
+              {contextMenu && (
+                <div
+                  className="editor-context-menu"
+                  role="menu"
+                  style={{ left: contextMenu.x, top: contextMenu.y }}
                 >
-                  <div className="mermaid-picker-header">
-                    <div>
-                      <h2 id="mermaid-picker-title">Insérer un diagramme Mermaid</h2>
-                      <p>Choisis un type de diagramme pour insérer son exemple modifiable.</p>
+                  {contextMenu.inTable && (
+                    <div className="context-menu-group">
+                      <div className="context-menu-heading">Tableau</div>
+                      <button type="button" role="menuitem" onMouseDown={(event) => event.preventDefault()} onClick={() => runTableAction(() => editor.chain().focus().addRowBefore().run())}>
+                        Ajouter une ligne au-dessus
+                      </button>
+                      <button type="button" role="menuitem" onMouseDown={(event) => event.preventDefault()} onClick={() => runTableAction(() => editor.chain().focus().addRowAfter().run())}>
+                        Ajouter une ligne en dessous
+                      </button>
+                      <button type="button" role="menuitem" onMouseDown={(event) => event.preventDefault()} onClick={() => runTableAction(() => editor.chain().focus().deleteRow().run())}>
+                        Retirer la ligne
+                      </button>
+                      <div className="context-menu-divider" />
+                      <button type="button" role="menuitem" onMouseDown={(event) => event.preventDefault()} onClick={() => runTableAction(() => editor.chain().focus().addColumnBefore().run())}>
+                        Ajouter une colonne à gauche
+                      </button>
+                      <button type="button" role="menuitem" onMouseDown={(event) => event.preventDefault()} onClick={() => runTableAction(() => editor.chain().focus().addColumnAfter().run())}>
+                        Ajouter une colonne à droite
+                      </button>
+                      <button type="button" role="menuitem" onMouseDown={(event) => event.preventDefault()} onClick={() => runTableAction(() => editor.chain().focus().deleteColumn().run())}>
+                        Retirer la colonne
+                      </button>
+                      <button type="button" role="menuitem" onMouseDown={(event) => event.preventDefault()} onClick={() => runTableAction(() => editor.chain().focus().deleteTable().run())}>
+                        Supprimer le tableau
+                      </button>
                     </div>
+                  )}
+                  <div className="context-menu-group">
+                    <div className="context-menu-heading">Presse-papiers</div>
                     <button
                       type="button"
-                      className="mermaid-picker-close"
-                      aria-label="Fermer"
-                      onClick={() => setMermaidPickerOpen(false)}
+                      role="menuitem"
+                      disabled={!contextMenu.hasSelection}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => void copySelection()}
                     >
-                      ×
+                      Copier
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={!contextMenu.hasSelection}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => void copySelection(true)}
+                    >
+                      Couper
+                    </button>
+                    <button type="button" role="menuitem" onMouseDown={(event) => event.preventDefault()} onClick={() => void pasteFromClipboard()}>
+                      Coller
                     </button>
                   </div>
-                  <label className="mermaid-template-label" htmlFor="mermaid-template">
-                    Modèle
-                  </label>
-                  <select
-                    id="mermaid-template"
-                    className="mermaid-template-select"
-                    value={selectedMermaidTemplateId}
-                    onChange={(event) => setSelectedMermaidTemplateId(event.target.value)}
+                  <div className="context-menu-divider" />
+                  <div className="context-menu-group">
+                    <div className="context-menu-heading">Insertion</div>
+                    <button type="button" role="menuitem" onMouseDown={(event) => event.preventDefault()} onClick={() => runTableAction(() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run())}>
+                      Insérer un tableau
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={insertColumns}
+                    >
+                      Insérer deux colonnes de texte
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => {
+                        setSelectedMermaidTemplateId('flowchart-v2')
+                        setContextMenu(null)
+                        setMermaidPickerOpen(true)
+                      }}
+                    >
+                      <span className="context-menu-icon">◇</span>
+                      Insérer un modèle Mermaid…
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => {
+                        setContextMenu(null)
+                        void insertImageFromFile()
+                      }}
+                    >
+                      Insérer une image…
+                    </button>
+                  </div>
+                  {contextMenuError && <div className="context-menu-error" role="alert">{contextMenuError}</div>}
+                </div>
+              )}
+              {mermaidPickerOpen && (
+                <div className="mermaid-picker-backdrop">
+                  <section
+                    className="mermaid-picker"
+                    role="dialog"
+                    aria-modal="true"
+                    aria-labelledby="mermaid-picker-title"
                   >
-                    {Array.from(new Set(mermaidTemplates.map(({ category }) => category))).map((category) => (
-                      <optgroup key={category} label={category}>
-                        {mermaidTemplates
-                          .filter((template) => template.category === category)
-                          .map((template) => (
-                            <option key={template.id} value={template.id}>{template.label}</option>
-                          ))}
-                      </optgroup>
-                    ))}
-                  </select>
-                  <pre className="mermaid-template-preview">
-                    {mermaidTemplates.find(({ id }) => id === selectedMermaidTemplateId)?.code}
-                  </pre>
-                  <div className="mermaid-picker-actions">
-                    <button type="button" onClick={() => setMermaidPickerOpen(false)}>Annuler</button>
-                    <button type="button" className="primary" onClick={insertMermaidDiagram}>
-                      Insérer le modèle
-                    </button>
-                  </div>
-                </section>
-              </div>
-            )}
-          </div>
-          {frenchCorrectionPanel}
+                    <div className="mermaid-picker-header">
+                      <div>
+                        <h2 id="mermaid-picker-title">Insérer un diagramme Mermaid</h2>
+                        <p>Choisis un type de diagramme pour insérer son exemple modifiable.</p>
+                      </div>
+                      <button
+                        type="button"
+                        className="mermaid-picker-close"
+                        aria-label="Fermer"
+                        onClick={() => setMermaidPickerOpen(false)}
+                      >
+                        ×
+                      </button>
+                    </div>
+                    <label className="mermaid-template-label" htmlFor="mermaid-template">
+                      Modèle
+                    </label>
+                    <select
+                      id="mermaid-template"
+                      className="mermaid-template-select"
+                      value={selectedMermaidTemplateId}
+                      onChange={(event) => setSelectedMermaidTemplateId(event.target.value)}
+                    >
+                      {Array.from(new Set(mermaidTemplates.map(({ category }) => category))).map((category) => (
+                        <optgroup key={category} label={category}>
+                          {mermaidTemplates
+                            .filter((template) => template.category === category)
+                            .map((template) => (
+                              <option key={template.id} value={template.id}>{template.label}</option>
+                            ))}
+                        </optgroup>
+                      ))}
+                    </select>
+                    <pre className="mermaid-template-preview">
+                      {mermaidTemplates.find(({ id }) => id === selectedMermaidTemplateId)?.code}
+                    </pre>
+                    <div className="mermaid-picker-actions">
+                      <button type="button" onClick={() => setMermaidPickerOpen(false)}>Annuler</button>
+                      <button type="button" className="primary" onClick={insertMermaidDiagram}>
+                        Insérer le modèle
+                      </button>
+                    </div>
+                  </section>
+                </div>
+              )}
+            </div>
+            {frenchCorrectionPanel}
           </div>
         )}
       </div>

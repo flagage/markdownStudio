@@ -39,9 +39,86 @@ const spellingCorrections: Record<string, string> = {
 const spellChecker = nspell(frenchAff, frenchDic)
 
 const commonlyCorrectFrenchWords = new Set([
-'etrange', 'étrange', 'béb', 'bébé', 'bebe', 'bougé', 'bouger', 'pieuvre',
+  'etrange', 'étrange', 'béb', 'bébé', 'bebe', 'bougé', 'bouger', 'pieuvre',
   'tentacule', 'baignoire', 'histoire', 'disparu', 'parents', 'salle'
 ])
+
+export const FRENCH_LEARNING_MAX_LINES = 20
+export const FRENCH_LEARNING_MAX_CHARS = 2_000
+
+export interface FrenchLearningWindow {
+  text: string
+  offset: number
+}
+
+export function getFrenchLearningWindow(markdown: string, cursorOffset = 0): FrenchLearningWindow {
+  const cursor = Math.max(0, Math.min(markdown.length, cursorOffset))
+  const currentLineStart = markdown.lastIndexOf('\n', cursor - 1) + 1
+  const currentLineBreak = markdown.indexOf('\n', currentLineStart)
+  const currentLineEnd = currentLineBreak < 0 ? markdown.length : currentLineBreak
+
+  if (currentLineEnd - currentLineStart > FRENCH_LEARNING_MAX_CHARS) {
+    let start = Math.max(
+      currentLineStart,
+      Math.min(cursor - Math.floor(FRENCH_LEARNING_MAX_CHARS / 2), currentLineEnd - FRENCH_LEARNING_MAX_CHARS)
+    )
+    if (start > currentLineStart) {
+      const boundary = markdown.indexOf(' ', start)
+      if (boundary >= 0 && boundary < cursor) start = boundary + 1
+    }
+    let end = Math.min(currentLineEnd, start + FRENCH_LEARNING_MAX_CHARS)
+    if (end < currentLineEnd) {
+      const boundary = markdown.lastIndexOf(' ', end)
+      if (boundary > start) end = boundary
+    }
+    return { text: markdown.slice(start, end), offset: start }
+  }
+
+  let start = currentLineStart
+  let linesBefore = 0
+  while (start > 0 && linesBefore < Math.floor(FRENCH_LEARNING_MAX_LINES / 2)) {
+    const previousLineStart = markdown.lastIndexOf('\n', start - 2) + 1
+    if (cursor - previousLineStart > FRENCH_LEARNING_MAX_CHARS / 2) break
+    start = previousLineStart
+    linesBefore += 1
+  }
+  if (currentLineEnd - start > FRENCH_LEARNING_MAX_CHARS) start = currentLineStart
+
+  let end = start
+  let lineCount = 0
+  while (end < markdown.length && lineCount < FRENCH_LEARNING_MAX_LINES) {
+    const newline = markdown.indexOf('\n', end)
+    if (newline < 0) {
+      end = markdown.length
+      break
+    }
+    if (newline + 1 - start > FRENCH_LEARNING_MAX_CHARS) break
+    end = newline + 1
+    lineCount += 1
+  }
+
+  return { text: markdown.slice(start, end), offset: start }
+}
+
+export function findFrenchLearningAnchorOffset(markdown: string, anchor: string, approximateOffset: number): number {
+  const fallback = Math.max(0, Math.min(markdown.length, approximateOffset))
+  const searchableAnchor = anchor.trim()
+  if (searchableAnchor.length < 4) return fallback
+
+  let closestOffset = -1
+  let closestDistance = Number.POSITIVE_INFINITY
+  let candidate = markdown.indexOf(searchableAnchor)
+  while (candidate >= 0) {
+    const distance = Math.abs(candidate - fallback)
+    if (distance < closestDistance) {
+      closestOffset = candidate
+      closestDistance = distance
+    }
+    candidate = markdown.indexOf(searchableAnchor, candidate + 1)
+  }
+
+  return closestOffset >= 0 ? closestOffset : fallback
+}
 
 function maskUncorrectableMarkdown(markdown: string): string {
   let masked = markdown
@@ -90,15 +167,15 @@ export function analyzeFrenchText(markdown: string): FrenchCorrection[] {
     string,
     string
   ]> = [
-    [/\b(?:il|elle|on)\s+vas\b/giu, 'vas', 'va', 'Avec « il », « elle » ou « on », on écrit « va » au présent : « il va ».'],
-    [/\bje\s+va\b/giu, 'va', 'vais', 'Après « je », le verbe aller se conjugue « vais » au présent.'],
-    [/\btu\s+va\b/giu, 'va', 'vas', 'Après « tu », le verbe aller se conjugue « vas » au présent.'],
-    [/\b(?:il|elle|on)\s+suis\b/giu, 'suis', 'est', 'Avec « il », « elle » ou « on », on utilise « est » : « il est ».'],
-    [/\b(?:il|elle|on)\s+es\b/giu, 'es', 'est', 'Avec « il », « elle » ou « on », on utilise « est » : « elle est ».'],
-    [/\b(?:je|j’)suis\b/giu, 'suis', 'suis', 'Cette forme est correcte pour « je suis » ou « j’ai ».'],
-    [/\btu\s+est\b/giu, 'est', 'es', 'Après « tu », on écrit « tu es ».'],
-    [/\bje\s+mange\b/giu, 'mange', 'mange', 'Après « je », « mange » est une bonne conjugaison pour le présent.']
-  ]
+      [/\b(?:il|elle|on)\s+vas\b/giu, 'vas', 'va', 'Avec « il », « elle » ou « on », on écrit « va » au présent : « il va ».'],
+      [/\bje\s+va\b/giu, 'va', 'vais', 'Après « je », le verbe aller se conjugue « vais » au présent.'],
+      [/\btu\s+va\b/giu, 'va', 'vas', 'Après « tu », le verbe aller se conjugue « vas » au présent.'],
+      [/\b(?:il|elle|on)\s+suis\b/giu, 'suis', 'est', 'Avec « il », « elle » ou « on », on utilise « est » : « il est ».'],
+      [/\b(?:il|elle|on)\s+es\b/giu, 'es', 'est', 'Avec « il », « elle » ou « on », on utilise « est » : « elle est ».'],
+      [/\b(?:je|j’)suis\b/giu, 'suis', 'suis', 'Cette forme est correcte pour « je suis » ou « j’ai ».'],
+      [/\btu\s+est\b/giu, 'est', 'es', 'Après « tu », on écrit « tu es ».'],
+      [/\bje\s+mange\b/giu, 'mange', 'mange', 'Après « je », « mange » est une bonne conjugaison pour le présent.']
+    ]
 
   conjugationPatterns.forEach(([pattern, badWord, goodWord, explanation]) => {
     for (const match of masked.matchAll(pattern)) {
@@ -205,55 +282,55 @@ export function analyzeFrenchText(markdown: string): FrenchCorrection[] {
     FrenchCorrectionCategory,
     string
   ]> = [
-    [/\bj(e|’)?\s+est\s+dit\b/giu, 'est dit', 'ai dit', 'grammaire',
-      'Après « je », on écrit « ai » pour former le passé composé : « je lui ai dit ».'],
-    [/\blui\s+est\s+dis\b/giu, 'est dis', 'ai dit', 'grammaire',
-      'Après « je », on écrit « ai dit » : « je lui ai dit ».'],
-    [/\bn['’]a\s+pas\s+bouger\b/giu, 'bouger', 'bougé', 'grammaire',
-      'Après « ne… pas », le passé composé utilise le participe passé : « n’a pas bougé ».'],
-    [/\bl['’]ai\s+pousser\b/giu, 'pousser', 'poussée', 'accord',
-      '« Je l’ai poussée » : le pronom « l’ » représente la pieuvre, au féminin. Le participe passé prend donc un « e ».'],
-    [/\bles\s+ais\s+emmener\b/giu, 'ais emmener', 'ai emmenés', 'grammaire',
-      'On écrit « les ai emmenés » : « ai » pour le passé composé et « emmenés » pour plusieurs personnes du genre masculin.'],
-    [/\bl['’]escalier\s+de\s+peure\b/giu, 'peure', 'peur', 'orthographe',
-      'On écrit « peur » avec un « r » à la fin : « de peur ».'],
-    [/\bd['’]\s+une\b/giu, "d' une", 'd’une', 'orthographe',
-      'Avant une voyelle, l’apostrophe s’écrit directement : « d’une ».'],
-    [/\bprennait\b/giu, 'prennait', 'prenait', 'orthographe',
-      'Le verbe prendre s’écrit « prenait » à l’imparfait.'],
-    [/\betrange\b/giu, 'etrange', 'étrange', 'orthographe',
-      'Le mot « étrange » prend un accent sur le « e ».'],
-    [/rêve(?=$|[^\\p{L}\\p{M}_])/giu, 'rêve', 'rêvé', 'grammaire',
-      'Après « avais », on utilise le participe passé « rêvé ».'],
-    [/\bgeres\b/giu, 'geres', 'gérés', 'orthographe',
-      'L’accord « gérés » prend des accents sur les deux « e ».'],
-    [/\bgere\b/giu, 'gere', 'géré', 'orthographe',
-      'Le participe passé « géré » prend un accent aigu sur le « e ».'],
-    [/\baccent\b/giu, 'accent', 'accent', 'orthographe',
-      'Ce mot est correctement orthographié.'],
-    [/\bvoire\b/giu, 'voire', 'voir', 'orthographe',
-      'Ici, on utilise le verbe « voir » : « pour voir ».'],
-    [/\bpas\s+bouger\b/giu, 'bouger', 'bougé', 'grammaire',
-      'Avec « avoir » au passé composé, on écrit le participe passé « bougé » : « n’a pas bougé ».'],
-    [/\bont\s+dis\b/giu, 'dis', 'dit', 'grammaire',
-      'Après « ils ont » ou « elles ont », on écrit « dit » au participe passé : « ont dit ».'],
-    [/j['’]été(?=$|[^\\p{L}\\p{M}_])/giu, 'j’été', 'j’étais', 'grammaire',
-      'Ici, le verbe être se conjugue à l’imparfait : « j’étais un bébé ».'],
-    [/\bsuis\s+aller\b/giu, 'aller', 'allée', 'accord',
-      'Avec « je suis » et une personne qui parle au féminin, on écrit « je suis allée ».'],
-    [/\bm(e|’)?\s+suis\s+dis\b/giu, 'suis dis', 'suis dit', 'grammaire',
-      'La forme correcte est « je me suis dit ».'],
-    [/\bavais\s+rève(?=$|[^\\p{L}\\p{M}_])/giu, 'rève', 'rêvé', 'grammaire',
-      'Après « avais », on utilise le participe passé « rêvé ».'],
-    [/\bs['’]avais\b/giu, 's’avais', 'savais', 'orthographe',
-      'Avec « je ne », on écrit « je ne savais pas » : « savais » prend un « s ».'],
-    [/s['’]été(?=$|[^\\p{L}\\p{M}_])/giu, "s'été", 'c’était', 'grammaire',
-      'Ici, « si » est suivi du verbe être à l’imparfait : « c’était vrai ».'],
-    [/\bd['’]\s+un\b/giu, "d' un", 'd’un', 'orthographe',
-      'Avant une voyelle, on écrit une apostrophe : « d’un ».'],
-    [/\bles\s+ai\s+emmener\b/giu, 'emmener', 'emmenés', 'accord',
-      'Avec « les ai », on utilise le participe passé « emmenés » pour plusieurs parents.']
-  ]
+      [/\bj(e|’)?\s+est\s+dit\b/giu, 'est dit', 'ai dit', 'grammaire',
+        'Après « je », on écrit « ai » pour former le passé composé : « je lui ai dit ».'],
+      [/\blui\s+est\s+dis\b/giu, 'est dis', 'ai dit', 'grammaire',
+        'Après « je », on écrit « ai dit » : « je lui ai dit ».'],
+      [/\bn['’]a\s+pas\s+bouger\b/giu, 'bouger', 'bougé', 'grammaire',
+        'Après « ne… pas », le passé composé utilise le participe passé : « n’a pas bougé ».'],
+      [/\bl['’]ai\s+pousser\b/giu, 'pousser', 'poussée', 'accord',
+        '« Je l’ai poussée » : le pronom « l’ » représente la pieuvre, au féminin. Le participe passé prend donc un « e ».'],
+      [/\bles\s+ais\s+emmener\b/giu, 'ais emmener', 'ai emmenés', 'grammaire',
+        'On écrit « les ai emmenés » : « ai » pour le passé composé et « emmenés » pour plusieurs personnes du genre masculin.'],
+      [/\bl['’]escalier\s+de\s+peure\b/giu, 'peure', 'peur', 'orthographe',
+        'On écrit « peur » avec un « r » à la fin : « de peur ».'],
+      [/\bd['’]\s+une\b/giu, "d' une", 'd’une', 'orthographe',
+        'Avant une voyelle, l’apostrophe s’écrit directement : « d’une ».'],
+      [/\bprennait\b/giu, 'prennait', 'prenait', 'orthographe',
+        'Le verbe prendre s’écrit « prenait » à l’imparfait.'],
+      [/\betrange\b/giu, 'etrange', 'étrange', 'orthographe',
+        'Le mot « étrange » prend un accent sur le « e ».'],
+      [/rêve(?=$|[^\\p{L}\\p{M}_])/giu, 'rêve', 'rêvé', 'grammaire',
+        'Après « avais », on utilise le participe passé « rêvé ».'],
+      [/\bgeres\b/giu, 'geres', 'gérés', 'orthographe',
+        'L’accord « gérés » prend des accents sur les deux « e ».'],
+      [/\bgere\b/giu, 'gere', 'géré', 'orthographe',
+        'Le participe passé « géré » prend un accent aigu sur le « e ».'],
+      [/\baccent\b/giu, 'accent', 'accent', 'orthographe',
+        'Ce mot est correctement orthographié.'],
+      [/\bvoire\b/giu, 'voire', 'voir', 'orthographe',
+        'Ici, on utilise le verbe « voir » : « pour voir ».'],
+      [/\bpas\s+bouger\b/giu, 'bouger', 'bougé', 'grammaire',
+        'Avec « avoir » au passé composé, on écrit le participe passé « bougé » : « n’a pas bougé ».'],
+      [/\bont\s+dis\b/giu, 'dis', 'dit', 'grammaire',
+        'Après « ils ont » ou « elles ont », on écrit « dit » au participe passé : « ont dit ».'],
+      [/j['’]été(?=$|[^\\p{L}\\p{M}_])/giu, 'j’été', 'j’étais', 'grammaire',
+        'Ici, le verbe être se conjugue à l’imparfait : « j’étais un bébé ».'],
+      [/\bsuis\s+aller\b/giu, 'aller', 'allée', 'accord',
+        'Avec « je suis » et une personne qui parle au féminin, on écrit « je suis allée ».'],
+      [/\bm(e|’)?\s+suis\s+dis\b/giu, 'suis dis', 'suis dit', 'grammaire',
+        'La forme correcte est « je me suis dit ».'],
+      [/\bavais\s+rève(?=$|[^\\p{L}\\p{M}_])/giu, 'rève', 'rêvé', 'grammaire',
+        'Après « avais », on utilise le participe passé « rêvé ».'],
+      [/\bs['’]avais\b/giu, 's’avais', 'savais', 'orthographe',
+        'Avec « je ne », on écrit « je ne savais pas » : « savais » prend un « s ».'],
+      [/s['’]été(?=$|[^\\p{L}\\p{M}_])/giu, "s'été", 'c’était', 'grammaire',
+        'Ici, « si » est suivi du verbe être à l’imparfait : « c’était vrai ».'],
+      [/\bd['’]\s+un\b/giu, "d' un", 'd’un', 'orthographe',
+        'Avant une voyelle, on écrit une apostrophe : « d’un ».'],
+      [/\bles\s+ai\s+emmener\b/giu, 'emmener', 'emmenés', 'accord',
+        'Avec « les ai », on utilise le participe passé « emmenés » pour plusieurs parents.']
+    ]
 
   contextualCorrections.forEach(([pattern, original, replacement, category, explanation]) => {
     for (const match of masked.matchAll(pattern)) {

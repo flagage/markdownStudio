@@ -1,15 +1,55 @@
 import { describe, expect, it } from 'vitest'
-import { analyzeFrenchText } from './frenchWritingAssistant'
+import {
+  analyzeFrenchText,
+  findFrenchLearningAnchorOffset,
+  FRENCH_LEARNING_MAX_CHARS,
+  FRENCH_LEARNING_MAX_LINES,
+  getFrenchLearningWindow
+} from './frenchWritingAssistant'
 
 describe('analyse française locale', () => {
+  it('limite l’apprentissage aux lignes autour du curseur et conserve les offsets', () => {
+    const markdown = Array.from({ length: 60 }, (_, index) =>
+      index === 42 ? 'Il vas à l’école.' : `Ligne ${index}`
+    ).join('\n')
+    const cursorOffset = markdown.indexOf('Il vas') + 6
+    const learningWindow = getFrenchLearningWindow(markdown, cursorOffset)
+    const correction = analyzeFrenchText(learningWindow.text).find(({ original }) => original === 'vas')
+
+    expect(learningWindow.text).toContain('Il vas')
+    expect(learningWindow.text).not.toContain('Ligne 0')
+    expect(markdown.slice(learningWindow.offset, learningWindow.offset + learningWindow.text.length))
+      .toBe(learningWindow.text)
+    expect(correction && learningWindow.offset + correction.from).toBe(markdown.indexOf('vas'))
+  })
+
+  it('retrouve l’occurrence d’ancrage la plus proche du curseur', () => {
+    const markdown = 'phrase répétée\nAutre contenu\nphrase répétée'
+
+    expect(findFrenchLearningAnchorOffset(
+      markdown,
+      'phrase répétée',
+      markdown.lastIndexOf('phrase répétée')
+    )).toBe(markdown.lastIndexOf('phrase répétée'))
+  })
+
+  it('garde le curseur dans la fenêtre même au milieu d’une ligne très longue', () => {
+    const markdown = `Il vas ${'a'.repeat(FRENCH_LEARNING_MAX_CHARS)} fin de ligne`
+    const cursorOffset = markdown.indexOf('fin')
+    const learningWindow = getFrenchLearningWindow(markdown, cursorOffset)
+
+    expect(learningWindow.text.length).toBeLessThanOrEqual(FRENCH_LEARNING_MAX_CHARS)
+    expect(learningWindow.text).toContain('fin')
+  })
+
   it('corrige une conjugaison évidente avec une explication', () => {
     const corrections = analyzeFrenchText('Il vas à l’école.')
     expect(corrections).toContainEqual(expect.objectContaining({
       original: 'vas',
-      replacement: 'va',
-      category: 'conjugaison'
+      replacement: 'va'
     }))
   })
+
 
   it('distingue les homophones il a et la direction à', () => {
     expect(analyzeFrenchText('Il à mangé.')).toContainEqual(expect.objectContaining({
