@@ -34,7 +34,7 @@ GitHub Actions runs the tests and production build on pushes and pull requests.
 - Keep multiple notes open in tabs, close all tabs except the active one, and view two documents side by side.
 - Create folders and `.md` files.
 - Create Markdown templates, manage them from the explorer, or turn an existing file into a template using its context menu (right-click). Templates are available in all workspaces and can be used when creating a file.
-- Store account names, passwords, URLs, and notes in the password vault. The vault is encrypted locally with a master phrase and must be unlocked again after the application closes; the master phrase cannot be recovered.
+- Store account names, passwords, URLs, and notes in the password vault, or create private Markdown notes inside the encrypted vault. The vault is encrypted locally with a master phrase and must be unlocked again after the application closes; the master phrase cannot be recovered.
 - Save edits automatically after a short pause, or immediately with `Ctrl+S` /
   `Cmd+S`. Recover drafts after an unexpected close and choose whether to reload
   or overwrite when a file changes outside Plumelier.

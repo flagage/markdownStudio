@@ -52,6 +52,12 @@ interface PasswordVaultEntry {
   notes: string
 }
 
+interface PasswordVaultNote {
+  id: string
+  title: string
+  content: string
+}
+
 interface Window {
   workspace: {
     select: () => Promise<WorkspaceInfo | null>
@@ -132,5 +138,9 @@ interface Window {
     passwordVaultSave: (entry: Omit<PasswordVaultEntry, 'id'> & { id?: string }) =>
       Promise<PasswordVaultEntry[]>
     passwordVaultDelete: (id: string) => Promise<PasswordVaultEntry[]>
+    passwordVaultListNotes: () => Promise<PasswordVaultNote[]>
+    passwordVaultSaveNote: (note: Omit<PasswordVaultNote, 'id'> & { id?: string }) =>
+      Promise<PasswordVaultNote[]>
+    passwordVaultDeleteNote: (id: string) => Promise<PasswordVaultNote[]>
   }
 }

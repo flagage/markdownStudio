@@ -13,7 +13,7 @@ contextBridge.exposeInMainWorld('workspace', {
     overwrite = false
   ) =>
     ipcRenderer.invoke('workspace:write-external', filePath, content, expectedContent, overwrite) as
-      Promise<boolean>,
+    Promise<boolean>,
   onOpenFile: (callback: () => void) => {
     const listener = () => callback()
     ipcRenderer.on('menu:open-file', listener)
@@ -31,7 +31,7 @@ contextBridge.exposeInMainWorld('workspace', {
     diagrams: ExportDiagram[]
   ) =>
     ipcRenderer.invoke('document:export', format, markdown, markdownPath, diagrams) as
-      Promise<string | null>,
+    Promise<string | null>,
   onExportDocument: (callback: (format: 'pdf' | 'docx' | 'eml') => void) => {
     const listener = (_event: Electron.IpcRendererEvent, format: 'pdf' | 'docx' | 'eml') => callback(format)
     ipcRenderer.on('menu:export-document', listener)
@@ -51,16 +51,16 @@ contextBridge.exposeInMainWorld('workspace', {
     ipcRenderer.invoke('wordpress:get-settings') as Promise<WordPressSettingsSummary>,
   saveWordPressSettings: (siteUrl: string, username: string, password: string) =>
     ipcRenderer.invoke('wordpress:save-settings', siteUrl, username, password) as
-      Promise<WordPressSettingsSummary>,
+    Promise<WordPressSettingsSummary>,
   publishWordPressDraft: (markdown: string, markdownPath: string, diagrams: ExportDiagram[]) =>
     ipcRenderer.invoke('wordpress:publish-draft', markdown, markdownPath, diagrams) as
-      Promise<{ title: string; url: string }>,
+    Promise<{ title: string; url: string }>,
   takePendingFiles: () => ipcRenderer.invoke('workspace:take-pending-files') as Promise<string[]>,
   recentFiles: () => ipcRenderer.invoke('workspace:recent-files') as Promise<string[]>,
   clearRecentFiles: () => ipcRenderer.invoke('workspace:clear-recent-files') as Promise<void>,
   savePastedImage: (markdownPath: string, external: boolean, mimeType: string, data: Uint8Array) =>
     ipcRenderer.invoke('workspace:save-pasted-image', markdownPath, external, mimeType, data) as
-      Promise<{ name: string; relativePath: string }>,
+    Promise<{ name: string; relativePath: string }>,
   onFilesOpened: (callback: () => void) => {
     const listener = () => callback()
     ipcRenderer.on('files:pending', listener)
@@ -68,9 +68,9 @@ contextBridge.exposeInMainWorld('workspace', {
   },
   selectImage: (markdownPath: string, external: boolean) =>
     ipcRenderer.invoke('workspace:select-image', markdownPath, external) as Promise<{
-    name: string
-    relativePath: string
-  } | null>,
+      name: string
+      relativePath: string
+    } | null>,
   onFilesDropped: (callback: (filePaths: string[]) => void) => {
     const listener = (event: DragEvent) => {
       const filePaths = Array.from(event.dataTransfer?.files ?? [])
@@ -89,7 +89,7 @@ contextBridge.exposeInMainWorld('workspace', {
   read: (filePath: string) => ipcRenderer.invoke('workspace:read', filePath),
   write: (filePath: string, content: string, expectedContent: string, overwrite = false) =>
     ipcRenderer.invoke('workspace:write', filePath, content, expectedContent, overwrite) as
-      Promise<boolean>,
+    Promise<boolean>,
   create: (directory: string, name: string, kind: 'file' | 'directory', content = '') =>
     ipcRenderer.invoke('workspace:create', directory, name, kind, content),
   move: (sourcePath: string, destinationDirectory: string) =>
@@ -116,5 +116,11 @@ contextBridge.exposeInMainWorld('workspace', {
   passwordVaultSave: (entry: Omit<PasswordVaultEntry, 'id'> & { id?: string }) =>
     ipcRenderer.invoke('password-vault:save', entry) as Promise<PasswordVaultEntry[]>,
   passwordVaultDelete: (id: string) =>
-    ipcRenderer.invoke('password-vault:delete', id) as Promise<PasswordVaultEntry[]>
+    ipcRenderer.invoke('password-vault:delete', id) as Promise<PasswordVaultEntry[]>,
+  passwordVaultListNotes: () =>
+    ipcRenderer.invoke('password-vault:list-notes') as Promise<PasswordVaultNote[]>,
+  passwordVaultSaveNote: (note: Omit<PasswordVaultNote, 'id'> & { id?: string }) =>
+    ipcRenderer.invoke('password-vault:save-note', note) as Promise<PasswordVaultNote[]>,
+  passwordVaultDeleteNote: (id: string) =>
+    ipcRenderer.invoke('password-vault:delete-note', id) as Promise<PasswordVaultNote[]>
 })

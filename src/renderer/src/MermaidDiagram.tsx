@@ -5,13 +5,19 @@ import { getMermaidSyntaxHelp } from './mermaidTemplates'
 mermaid.initialize({
   startOnLoad: false,
   theme: 'default',
-  securityLevel: 'strict'
+  securityLevel: 'strict',
+  suppressErrorRendering: true
 })
 
 let diagramCounter = 0
 
 function splitChartValues(values: string): string[] {
   return values.match(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^,]+/g)?.map((value) => value.trim()) ?? []
+}
+
+function isMermaidErrorSvg(svg: string): boolean {
+  const parsedSvg = new DOMParser().parseFromString(svg, 'image/svg+xml')
+  return parsedSvg.querySelector('.error-icon, .error-text') !== null
 }
 
 export function prepareXyChart(chart: string): { chart: string; warning: string | null } {
@@ -41,7 +47,7 @@ export function prepareXyChart(chart: string): { chart: string; warning: string 
   }
 }
 
-export default function MermaidDiagram({ chart }: { chart: string }) {
+export default function MermaidDiagram({ chart, showErrors = true }: { chart: string; showErrors?: boolean }) {
   const containerRef = useRef<HTMLDivElement>(null)
   const [error, setError] = useState<string | null>(null)
   const [warning, setWarning] = useState<string | null>(null)
@@ -76,20 +82,33 @@ export default function MermaidDiagram({ chart }: { chart: string }) {
 
   useEffect(() => {
     let active = true
+    setError(null)
+    setWarning(null)
     const render = async () => {
+      const container = containerRef.current
+      if (!container) return
       const id = `mermaid-${++diagramCounter}`
       const prepared = prepareXyChart(chart)
       try {
         mermaid.initialize({
           startOnLoad: false,
           theme,
-          securityLevel: 'strict'
+          securityLevel: 'strict',
+          suppressErrorRendering: true
         })
-        const { svg } = await mermaid.render(id, prepared.chart)
+        const { svg } = await mermaid.render(id, prepared.chart, container)
         if (active && containerRef.current) {
+          if (isMermaidErrorSvg(svg)) {
+            containerRef.current.innerHTML = ''
+            setError(showErrors ? 'La syntaxe Mermaid est invalide.' : null)
+            setWarning(null)
+            return
+          }
           if (/[=,\s](?:NaN|Infinity)(?=[,\s"]|$)/.test(svg)) {
             containerRef.current.innerHTML = ''
-            setError('Mermaid a produit un diagramme invalide. Vérifie que les données de chaque série correspondent à celles de l’axe X.')
+            setError(showErrors
+              ? 'Mermaid a produit un diagramme invalide. Vérifie que les données de chaque série correspondent à celles de l’axe X.'
+              : null)
             setWarning(null)
             return
           }
@@ -100,7 +119,7 @@ export default function MermaidDiagram({ chart }: { chart: string }) {
       } catch (reason) {
         if (active) {
           if (containerRef.current) containerRef.current.innerHTML = ''
-          setError(reason instanceof Error ? reason.message : String(reason))
+          setError(showErrors ? reason instanceof Error ? reason.message : String(reason) : null)
           setWarning(null)
         }
       }
@@ -109,7 +128,7 @@ export default function MermaidDiagram({ chart }: { chart: string }) {
     return () => {
       active = false
     }
-  }, [chart, theme])
+  }, [chart, showErrors, theme])
 
   return (
     <div className={`diagram ${diagramType === 'gantt' ? 'diagram-gantt' : ''} ${expanded ? 'diagram-expanded' : ''}`}>

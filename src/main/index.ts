@@ -618,11 +618,11 @@ function refreshApplicationMenu(window: BrowserWindow): void {
 }
 
 function persistRecentMarkdownFiles(): Promise<void> {
-  const operation = recentFilesWrite.catch(() => {}).then(async () => {
+  const operation = recentFilesWrite.catch(() => { }).then(async () => {
     await mkdir(app.getPath('userData'), { recursive: true })
     await writeFile(recentMarkdownFilesPath(), JSON.stringify(recentMarkdownFiles), 'utf8')
   })
-  recentFilesWrite = operation.then(() => {}, () => {})
+  recentFilesWrite = operation.then(() => { }, () => { })
   return operation
 }
 
@@ -686,14 +686,14 @@ async function readUserTemplates(): Promise<UserTemplate[]> {
 function updateUserTemplates(
   update: (templates: UserTemplate[]) => UserTemplate[]
 ): Promise<UserTemplate[]> {
-  const operation = templatesWrite.catch(() => {}).then(async () => {
+  const operation = templatesWrite.catch(() => { }).then(async () => {
     const templates = await readUserTemplates()
     const updatedTemplates = update(templates)
     await mkdir(app.getPath('userData'), { recursive: true })
     await writeFile(templatesPath(), JSON.stringify(updatedTemplates), 'utf8')
     return updatedTemplates
   })
-  templatesWrite = operation.then(() => {}, () => {})
+  templatesWrite = operation.then(() => { }, () => { })
   return operation
 }
 
@@ -703,7 +703,7 @@ function persistWorkspacePreferences(): Promise<void> {
     path: workspaceRoot,
     directory: lastWorkspaceDirectory
   }
-  preferencesWrite = preferencesWrite.catch(() => {}).then(async () => {
+  preferencesWrite = preferencesWrite.catch(() => { }).then(async () => {
     await mkdir(app.getPath('userData'), { recursive: true })
     await writeFile(preferencesPath(), JSON.stringify(preferences), 'utf8')
   })
@@ -926,6 +926,15 @@ ipcMain.handle(
 ipcMain.handle(
   'password-vault:delete',
   (_event, id: unknown) => getPasswordVault().delete(id)
+)
+ipcMain.handle('password-vault:list-notes', () => getPasswordVault().listNotes())
+ipcMain.handle(
+  'password-vault:save-note',
+  (_event, note: unknown) => getPasswordVault().saveNote(note)
+)
+ipcMain.handle(
+  'password-vault:delete-note',
+  (_event, id: unknown) => getPasswordVault().deleteNote(id)
 )
 
 async function embedLocalImages(
@@ -1222,8 +1231,7 @@ ipcMain.handle(
 
     const now = new Date()
     const pad = (value: number) => String(value).padStart(2, '0')
-    const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${
-      pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`
+    const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`
     const documentDirectory = path.dirname(resolvedMarkdownPath)
     let copyNumber = 1
     while (true) {

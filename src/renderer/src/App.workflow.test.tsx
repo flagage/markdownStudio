@@ -90,13 +90,13 @@ describe('App document workflows', () => {
       rememberDirectory: vi.fn().mockResolvedValue(undefined),
       listTemplates: vi.fn().mockResolvedValue([]),
       takePendingFiles: vi.fn().mockResolvedValue([]),
-      onOpenFile: vi.fn().mockReturnValue(() => {}),
-      onPrintDocument: vi.fn().mockReturnValue(() => {}),
-      onExportDocument: vi.fn().mockReturnValue(() => {}),
-      onWordPressSettings: vi.fn().mockReturnValue(() => {}),
-      onWordPressPublish: vi.fn().mockReturnValue(() => {}),
-      onFilesOpened: vi.fn().mockReturnValue(() => {}),
-      onFilesDropped: vi.fn().mockReturnValue(() => {}),
+      onOpenFile: vi.fn().mockReturnValue(() => { }),
+      onPrintDocument: vi.fn().mockReturnValue(() => { }),
+      onExportDocument: vi.fn().mockReturnValue(() => { }),
+      onWordPressSettings: vi.fn().mockReturnValue(() => { }),
+      onWordPressPublish: vi.fn().mockReturnValue(() => { }),
+      onFilesOpened: vi.fn().mockReturnValue(() => { }),
+      onFilesDropped: vi.fn().mockReturnValue(() => { }),
       search: vi.fn().mockResolvedValue([]),
       read: vi.fn().mockImplementation(async (path: string) =>
         files.find((file) => file.path === path)?.content ?? ''
@@ -146,7 +146,10 @@ describe('App document workflows', () => {
       passwordVaultLock: vi.fn(),
       passwordVaultList: vi.fn().mockResolvedValue([]),
       passwordVaultSave: vi.fn().mockResolvedValue([]),
-      passwordVaultDelete: vi.fn().mockResolvedValue([])
+      passwordVaultDelete: vi.fn().mockResolvedValue([]),
+      passwordVaultListNotes: vi.fn().mockResolvedValue([]),
+      passwordVaultSaveNote: vi.fn().mockResolvedValue([]),
+      passwordVaultDeleteNote: vi.fn().mockResolvedValue([])
     }
 
     await act(async () => {

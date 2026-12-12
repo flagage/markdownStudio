@@ -9,6 +9,12 @@ interface VaultDraft {
   notes: string
 }
 
+interface SecretNoteDraft {
+  id?: string
+  title: string
+  content: string
+}
+
 const emptyDraft: VaultDraft = {
   service: '',
   username: '',
@@ -22,9 +28,13 @@ export default function PasswordVault() {
   const [unlocked, setUnlocked] = useState(false)
   const [checkingStatus, setCheckingStatus] = useState(true)
   const [entries, setEntries] = useState<PasswordVaultEntry[]>([])
+  const [notes, setNotes] = useState<PasswordVaultNote[]>([])
+  const [vaultSection, setVaultSection] = useState<'passwords' | 'notes'>('passwords')
   const [masterPassword, setMasterPassword] = useState('')
   const [confirmation, setConfirmation] = useState('')
   const [draft, setDraft] = useState<VaultDraft | null>(null)
+  const [noteDraft, setNoteDraft] = useState<SecretNoteDraft | null>(null)
+  const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null)
   const [revealedIds, setRevealedIds] = useState<Set<string>>(new Set())
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -59,8 +69,12 @@ export default function PasswordVault() {
     try {
       if (initialized) await window.workspace.passwordVaultUnlock(masterPassword)
       else await window.workspace.passwordVaultInitialize(masterPassword)
-      const savedEntries = await window.workspace.passwordVaultList()
+      const [savedEntries, savedNotes] = await Promise.all([
+        window.workspace.passwordVaultList(),
+        window.workspace.passwordVaultListNotes()
+      ])
       setEntries(savedEntries)
+      setNotes(savedNotes)
       setUnlocked(true)
       setMasterPassword('')
       setConfirmation('')
@@ -80,7 +94,10 @@ export default function PasswordVault() {
     try {
       await window.workspace.passwordVaultLock()
       setEntries([])
+      setNotes([])
       setDraft(null)
+      setNoteDraft(null)
+      setSelectedNoteId(null)
       setRevealedIds(new Set())
       setUnlocked(false)
     } catch (reason) {
@@ -105,6 +122,29 @@ export default function PasswordVault() {
     }
   }
 
+  async function saveNote(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!noteDraft || busy) return
+    const title = noteDraft.title.trim()
+    if (!title) {
+      setError('Saisis un nom pour cette note Markdown.')
+      return
+    }
+    setBusy(true)
+    setError(null)
+    try {
+      const savedNotes = await window.workspace.passwordVaultSaveNote({ ...noteDraft, title })
+      setNotes(savedNotes)
+      const savedNote = savedNotes.find((note) => note.id === noteDraft.id)
+      setSelectedNoteId(savedNote?.id ?? null)
+      setNoteDraft(null)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function deleteEntry(entry: PasswordVaultEntry) {
     if (busy || !window.confirm(`Supprimer le compte « ${entry.service} » ?`)) return
     setBusy(true)
@@ -121,6 +161,38 @@ export default function PasswordVault() {
     } finally {
       setBusy(false)
     }
+  }
+
+  async function deleteNote(note: PasswordVaultNote) {
+    if (busy || !window.confirm(`Supprimer la note « ${note.title}.md » ?`)) return
+    setBusy(true)
+    setError(null)
+    try {
+      setNotes(await window.workspace.passwordVaultDeleteNote(note.id))
+      setSelectedNoteId((current) => current === note.id ? null : current)
+      setNoteDraft((current) => current?.id === note.id ? null : current)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function createNote() {
+    setSelectedNoteId(null)
+    setNoteDraft({ id: window.crypto.randomUUID(), title: '', content: '' })
+  }
+
+  function editNote(note: PasswordVaultNote) {
+    setSelectedNoteId(note.id)
+    setNoteDraft({ ...note })
+  }
+
+  function cancelNoteEdit() {
+    if (noteDraft && !notes.some((note) => note.id === noteDraft.id)) {
+      setSelectedNoteId(null)
+    }
+    setNoteDraft(null)
   }
 
   function updateDraft(field: keyof VaultDraft, value: string) {
@@ -202,26 +274,60 @@ export default function PasswordVault() {
   const sortedEntries = [...entries].sort((a, b) =>
     a.service.localeCompare(b.service, 'fr', { sensitivity: 'base' })
   )
+  const sortedNotes = [...notes].sort((a, b) =>
+    a.title.localeCompare(b.title, 'fr', { sensitivity: 'base' })
+  )
+  const selectedNote = notes.find((note) => note.id === selectedNoteId) ?? null
 
   return (
     <section className="vault-page">
       <header className="vault-header">
         <div>
           <p className="vault-eyebrow">Stockage local chiffré</p>
-          <h1>Coffre de mots de passe</h1>
-          <p>{entries.length} compte{entries.length === 1 ? '' : 's'} enregistré{entries.length === 1 ? '' : 's'}</p>
+          <h1>{vaultSection === 'passwords' ? 'Coffre de mots de passe' : 'Notes secrètes'}</h1>
+          <p>{vaultSection === 'passwords'
+            ? `${entries.length} compte${entries.length === 1 ? '' : 's'} enregistré${entries.length === 1 ? '' : 's'}`
+            : `${notes.length} note${notes.length === 1 ? '' : 's'} secrète${notes.length === 1 ? '' : 's'}`}</p>
         </div>
         <div className="vault-header-actions">
-          <button type="button" className="vault-secondary-button" onClick={() => setDraft({ ...emptyDraft })}>
-            Ajouter un compte
-          </button>
+          {vaultSection === 'passwords' ? (
+            <button type="button" className="vault-secondary-button" onClick={() => setDraft({ ...emptyDraft })}>
+              Ajouter un compte
+            </button>
+          ) : (
+            <button type="button" className="vault-secondary-button" onClick={createNote}>
+              Nouvelle note .md
+            </button>
+          )}
           <button type="button" className="vault-lock-button" onClick={() => void lockVault()} disabled={busy}>
             Verrouiller
           </button>
         </div>
       </header>
+      <nav className="vault-section-tabs" role="tablist" aria-label="Contenu du coffre">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={vaultSection === 'passwords'}
+          className={vaultSection === 'passwords' ? 'selected' : ''}
+          onClick={() => {
+            setVaultSection('passwords')
+            setNoteDraft(null)
+          }}
+        >Mots de passe <span>{entries.length}</span></button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={vaultSection === 'notes'}
+          className={vaultSection === 'notes' ? 'selected' : ''}
+          onClick={() => {
+            setVaultSection('notes')
+            setDraft(null)
+          }}
+        >Notes secrètes <span>{notes.length}</span></button>
+      </nav>
       {error && <p className="vault-error" role="alert">{error}</p>}
-      {draft && (
+      {vaultSection === 'passwords' && draft && (
         <form className="vault-entry-form" onSubmit={(event) => void saveEntry(event)}>
           <h2>{draft.id ? 'Modifier le compte' : 'Nouveau compte'}</h2>
           <div className="vault-form-grid">
@@ -290,7 +396,7 @@ export default function PasswordVault() {
           </div>
         </form>
       )}
-      {sortedEntries.length > 0 ? (
+      {vaultSection === 'passwords' && (sortedEntries.length > 0 ? (
         <div className="vault-entry-list">
           {sortedEntries.map((entry) => {
             const revealed = revealedIds.has(entry.id)
@@ -351,7 +457,97 @@ export default function PasswordVault() {
             Ajouter un compte
           </button>
         </div>
-      ) : null}
+      ) : null)}
+      {vaultSection === 'notes' && (
+        <div className="vault-note-workspace">
+          <aside className="vault-note-list" aria-label="Fichiers de notes secrètes">
+            {sortedNotes.length > 0 ? sortedNotes.map((note) => (
+              <button
+                type="button"
+                key={note.id}
+                aria-pressed={selectedNoteId === note.id}
+                className={selectedNoteId === note.id && !noteDraft ? 'selected' : ''}
+                onClick={() => {
+                  setSelectedNoteId(note.id)
+                  setNoteDraft(null)
+                }}
+              >
+                <strong>{note.title}.md</strong>
+                <span>{note.content.split('\n')[0] || 'Note Markdown'}</span>
+              </button>
+            )) : (
+              <p className="vault-note-list-empty">Aucune note secrète</p>
+            )}
+          </aside>
+          <div className="vault-note-editor">
+            {noteDraft ? (
+              <form className="vault-note-form" onSubmit={(event) => void saveNote(event)}>
+                <h2>{notes.some((note) => note.id === noteDraft.id) ? 'Modifier la note' : 'Nouvelle note Markdown'}</h2>
+                <label className="vault-note-title-label">
+                  Nom du fichier
+                  <span className="vault-note-filename">
+                    <input
+                      autoFocus
+                      required
+                      maxLength={200}
+                      value={noteDraft.title}
+                      onChange={(event) => setNoteDraft((current) => current
+                        ? { ...current, title: event.target.value }
+                        : current)}
+                      disabled={busy}
+                    />
+                    <span>.md</span>
+                  </span>
+                </label>
+                <label className="vault-note-content-label">
+                  Contenu Markdown
+                  <textarea
+                    aria-label="Contenu Markdown de la note secrète"
+                    spellCheck
+                    maxLength={250000}
+                    value={noteDraft.content}
+                    onChange={(event) => setNoteDraft((current) => current
+                      ? { ...current, content: event.target.value }
+                      : current)}
+                    disabled={busy}
+                  />
+                </label>
+                <div className="vault-form-actions">
+                  <button type="button" className="vault-secondary-button" onClick={cancelNoteEdit} disabled={busy}>
+                    Annuler
+                  </button>
+                  <button type="submit" className="primary" disabled={busy}>
+                    {busy ? 'Enregistrement…' : 'Enregistrer la note'}
+                  </button>
+                </div>
+              </form>
+            ) : selectedNote ? (
+              <article className="vault-note-preview">
+                <header className="vault-note-preview-header">
+                  <h2>{selectedNote.title}.md</h2>
+                  <div className="vault-entry-actions">
+                    <button type="button" className="vault-secondary-button" onClick={() => editNote(selectedNote)} disabled={busy}>
+                      Modifier
+                    </button>
+                    <button type="button" className="vault-danger-button" onClick={() => void deleteNote(selectedNote)} disabled={busy}>
+                      Supprimer
+                    </button>
+                  </div>
+                </header>
+                <pre>{selectedNote.content || 'Cette note est vide.'}</pre>
+              </article>
+            ) : (
+              <div className="vault-note-empty">
+                <h2>Notes Markdown chiffrées</h2>
+                <p>Ces fichiers restent dans le coffre local et ne sont enregistrés qu’après chiffrement.</p>
+                <button type="button" className="primary" onClick={createNote}>
+                  Nouvelle note .md
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </section>
   )
 }

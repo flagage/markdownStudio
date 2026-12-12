@@ -55,4 +55,27 @@ describe('MermaidDiagram', () => {
     expect(container.querySelector('.diagram-canvas')?.hasAttribute('hidden')).toBe(false)
     expect(container.querySelector('.diagram-output svg')).not.toBeNull()
   })
+
+  it('does not show transient syntax errors in the live preview', async () => {
+    await act(async () => {
+      root?.render(<MermaidDiagram chart="invalid" showErrors={false} />)
+    })
+
+    expect(container.querySelector('.diagram-error')).toBeNull()
+    expect(container.querySelector('.diagram-canvas')?.hasAttribute('hidden')).toBe(false)
+  })
+
+  it('filters Mermaid error SVGs returned as successful renders', async () => {
+    renderDiagram.mockResolvedValueOnce({
+      svg: '<svg><path class="error-icon"/><text class="error-text">Syntax error in text</text></svg>'
+    })
+
+    await act(async () => {
+      root?.render(<MermaidDiagram chart="kanban\n  t" showErrors={false} />)
+    })
+
+    expect(container.querySelector('.diagram-error')).toBeNull()
+    expect(container.querySelector('.diagram-output .error-icon')).toBeNull()
+    expect(container.querySelector('.diagram-canvas')?.hasAttribute('hidden')).toBe(false)
+  })
 })
