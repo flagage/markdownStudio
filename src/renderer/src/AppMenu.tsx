@@ -15,6 +15,7 @@ interface AppMenuProps {
   onTemplates: () => void
   onToggleMoveMode: () => void
   onPrint: () => void
+  onPresent: () => void
   onExport: (format: 'pdf' | 'docx' | 'eml') => void
   onPublishWordPress: () => void
   onWordPressSettings: () => void
@@ -184,6 +185,7 @@ export default function AppMenu(props: AppMenuProps) {
     }
   ]
   const documentItems: MenuItem[] = [
+    { icon: 'split', label: 'Mode présentation', shortcut: 'F5', disabled: !props.hasDocument, action: props.onPresent },
     { icon: 'printer', label: 'Imprimer…', shortcut: 'Ctrl P', disabled: !props.hasDocument, action: props.onPrint },
     { icon: 'filePdf', label: 'Exporter en PDF…', disabled: !props.hasDocument, action: () => props.onExport('pdf') },
     { icon: 'fileWord', label: 'Exporter en Word…', disabled: !props.hasDocument, action: () => props.onExport('docx') },
