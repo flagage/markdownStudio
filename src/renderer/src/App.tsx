@@ -876,7 +876,7 @@ export default function App() {
     setFileContextMenu({
       entry,
       x: Math.min(event.clientX, window.innerWidth - 268),
-      y: Math.min(event.clientY, window.innerHeight - 156)
+      y: Math.min(event.clientY, window.innerHeight - 190)
     })
   }
 
@@ -888,6 +888,15 @@ export default function App() {
       const nextEntries = await window.workspace.list(directory)
       setEntries(nextEntries)
       setError(null)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason))
+    }
+  }
+
+  async function revealEntry(entry: WorkspaceEntry) {
+    setFileContextMenu(null)
+    try {
+      await window.workspace.reveal(entry.path)
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason))
     }
@@ -1691,6 +1700,9 @@ export default function App() {
         >
           <button role="menuitem" onClick={() => openRenameEntry(fileContextMenu.entry)}>
             <span aria-hidden="true">✎</span> Renommer
+          </button>
+          <button role="menuitem" onClick={() => void revealEntry(fileContextMenu.entry)}>
+            <span aria-hidden="true">↗</span> Afficher dans l’explorateur
           </button>
           {fileContextMenu.entry.kind === 'file' && (
             <>

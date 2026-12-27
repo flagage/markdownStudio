@@ -132,6 +132,7 @@ describe('App document workflows', () => {
       }),
       create: vi.fn(),
       duplicate: vi.fn(),
+      reveal: vi.fn(),
       delete: vi.fn(),
       clearRecentFiles: vi.fn(),
       recentFiles: vi.fn().mockResolvedValue([]),
