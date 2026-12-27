@@ -16,6 +16,7 @@ import {
 interface KanbanBoardProps {
   source: string
   onChange: (source: string) => void
+  readOnly?: boolean
 }
 
 interface DragState {
@@ -26,7 +27,7 @@ interface DragState {
 type Editing = { kind: 'card'; column: number; card: number } |
   { kind: 'column'; column: number } | null
 
-export default function KanbanBoard({ source, onChange }: KanbanBoardProps) {
+export default function KanbanBoard({ source, onChange, readOnly = false }: KanbanBoardProps) {
   const model = parseKanban(source)
   const [drag, setDrag] = useState<DragState | null>(null)
   const [dropTarget, setDropTarget] = useState<{ column: number; index: number } | null>(null)
@@ -107,9 +108,9 @@ export default function KanbanBoard({ source, onChange }: KanbanBoardProps) {
       {model.columns.map((column, columnIndex) => (
         <section
           key={`${column.line}-${columnIndex}`}
-          className={`kanban-column${dropTarget?.column === columnIndex ? ' is-drop-target' : ''}`}
+          className={`kanban-column kanban-column-tone-${columnIndex % 8}${dropTarget?.column === columnIndex ? ' is-drop-target' : ''}${readOnly ? ' is-read-only' : ''}`}
           onDragOver={(event) => {
-            if (!drag) return
+            if (readOnly || !drag) return
             event.preventDefault()
             setDropTarget({ column: columnIndex, index: column.cards.length })
           }}
@@ -130,7 +131,9 @@ export default function KanbanBoard({ source, onChange }: KanbanBoardProps) {
             ) : (
               <h3
                 title="Double-clic pour renommer"
-                onDoubleClick={() => startEdit({ kind: 'column', column: columnIndex }, column.title)}
+                onDoubleClick={() => {
+                  if (!readOnly) startEdit({ kind: 'column', column: columnIndex }, column.title)
+                }}
               >
                 {column.title}
               </h3>
@@ -163,8 +166,9 @@ export default function KanbanBoard({ source, onChange }: KanbanBoardProps) {
                   <article
                     className={`kanban-card${card.checked ? ' is-done' : ''}${
                       drag?.column === columnIndex && drag.card === cardIndex ? ' is-dragging' : ''}`}
-                    draggable={!isEditing}
+                    draggable={!readOnly && !isEditing}
                     onDragStart={(event) => {
+                      if (readOnly) return
                       event.dataTransfer.effectAllowed = 'move'
                       event.dataTransfer.setData('text/plain', card.text)
                       setDrag({ column: columnIndex, card: cardIndex })
@@ -178,6 +182,7 @@ export default function KanbanBoard({ source, onChange }: KanbanBoardProps) {
                     <input
                       type="checkbox"
                       checked={card.checked}
+                      disabled={readOnly}
                       aria-label={`Terminer ${title}`}
                       onChange={(event) =>
                         commit(setCardChecked(source, columnIndex, cardIndex, event.target.checked))}
@@ -197,8 +202,9 @@ export default function KanbanBoard({ source, onChange }: KanbanBoardProps) {
                         <span
                           className="kanban-card-title"
                           title="Double-clic pour modifier"
-                          onDoubleClick={() =>
-                            startEdit({ kind: 'card', column: columnIndex, card: cardIndex }, card.text)}
+                          onDoubleClick={() => {
+                            if (!readOnly) startEdit({ kind: 'card', column: columnIndex, card: cardIndex }, card.text)
+                          }}
                         >
                           {title}
                         </span>
