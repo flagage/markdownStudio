@@ -1544,6 +1544,10 @@ ipcMain.handle('workspace:duplicate', async (_event, sourcePath: string) => {
   }
 })
 
+ipcMain.handle('workspace:reveal', (_event, targetPath: string) => {
+  shell.showItemInFolder(resolveInsideWorkspace(targetPath))
+})
+
 ipcMain.handle('workspace:delete', async (_event, targetPath: string) => {
   const target = resolveInsideWorkspace(targetPath)
   const relativeTarget = path.relative(workspaceRoot!, target)
