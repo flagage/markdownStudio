@@ -3,6 +3,7 @@ import MarkdownEditor from './MarkdownEditor'
 import LogoMark from './LogoMark'
 import { renderMermaidDiagramsForExport } from './mermaidExport'
 import AppMenu from './AppMenu'
+import Presentation from './Presentation'
 import Icon from './Icons'
 import MarkdownHelp from './MarkdownHelp'
 import PasswordVault from './PasswordVault'
@@ -115,6 +116,7 @@ export default function App() {
   })
   const [brandColorPickerOpen, setBrandColorPickerOpen] = useState(false)
   const [markdownHelpOpen, setMarkdownHelpOpen] = useState(false)
+  const [presenting, setPresenting] = useState(false)
   const [theme, setTheme] = useState<Theme>(() => {
     const savedTheme = window.localStorage.getItem('markdown-studio-theme')
     if (savedTheme === 'light' || savedTheme === 'dark') return savedTheme
@@ -1029,6 +1031,17 @@ export default function App() {
   }
 
   useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'F5' && activeDocument) {
+        event.preventDefault()
+        setPresenting(true)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [activeDocument])
+
+  useEffect(() => {
     if (!fileContextMenu) return
     const onPointerDown = () => setFileContextMenu(null)
     const onKeyDown = (event: KeyboardEvent) => {
@@ -1324,6 +1337,7 @@ export default function App() {
             setDraggedEntry(null)
           }}
           onPrint={printDocument}
+          onPresent={() => setPresenting(true)}
           onExport={(format) => void exportDocument(format)}
           onPublishWordPress={() => void publishWordpressDraft()}
           onWordPressSettings={() => void openWordpressSettings()}
@@ -1407,6 +1421,16 @@ export default function App() {
               <Icon name="folder" />
               <span className="sidebar-workspace-name">{workspace?.name ?? 'Explorateur'}</span>
             </span>
+            {workspace && (
+              <span className="sidebar-actions">
+                <button type="button" onClick={() => openCreateEntry('file')} title="Nouveau fichier" aria-label="Nouveau fichier">
+                  <Icon name="filePlus" />
+                </button>
+                <button type="button" onClick={() => openCreateEntry('directory')} title="Nouveau dossier" aria-label="Nouveau dossier">
+                  <Icon name="folderPlus" />
+                </button>
+              </span>
+            )}
           </div>
           <div className="sidebar-vault">
             <button
@@ -2003,6 +2027,9 @@ export default function App() {
             </div>
           </section>
         </div>
+      )}
+      {presenting && activeDocument && (
+        <Presentation markdown={activeDocument.content} onClose={() => setPresenting(false)} />
       )}
       {markdownHelpOpen && <MarkdownHelp onClose={() => setMarkdownHelpOpen(false)} />}
     </main>
