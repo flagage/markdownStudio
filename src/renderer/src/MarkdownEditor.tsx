@@ -17,6 +17,17 @@ import TaskItem from '@tiptap/extension-task-item'
 import TaskList from '@tiptap/extension-task-list'
 import { convertEmojiShortcodes, getEmojiShortcode } from './markdownEmoji'
 import MermaidDiagram from './MermaidDiagram'
+import NotesPanel from './NotesPanel'
+import {
+  addNote,
+  collectNotes,
+  type DocumentNote,
+  NoteHighlight,
+  type NoteColor,
+  removeNote,
+  selectNote,
+  updateNote
+} from './noteHighlight'
 import { getMermaidSyntaxHelp, mermaidTemplates } from './mermaidTemplates'
 import { markdownColumnsTokenizer } from '../../shared/columnsMarkdown'
 import {
@@ -647,6 +658,10 @@ export default function MarkdownEditor({
   const [selectedMermaidTemplateId, setSelectedMermaidTemplateId] = useState('flowchart-v2')
   const [rawMarkdownMode, setRawMarkdownMode] = useState(false)
   const [outlineOpen, setOutlineOpen] = useState(false)
+  const [notesOpen, setNotesOpen] = useState(false)
+  const [notes, setNotes] = useState<DocumentNote[]>([])
+  const [activeNoteId, setActiveNoteId] = useState<string | null>(null)
+  const [noteColor, setNoteColor] = useState<NoteColor>('yellow')
   const [correctionMode, setCorrectionMode] = useState(() =>
     window.localStorage.getItem('markdown-studio-french-correction') === 'true'
   )
@@ -695,6 +710,7 @@ export default function MarkdownEditor({
       EmojiShortcodes,
       MarkdownImage.configure({ baseUrl: imageBaseUrl }),
       SearchHighlight,
+      NoteHighlight,
       FrenchCorrectionHighlight,
       Markdown
     ],
@@ -716,6 +732,15 @@ export default function MarkdownEditor({
         'aria-label': 'Éditeur Markdown'
       },
       handleKeyDown: handleEditorTabKey,
+      handleClick: (view, position) => {
+        const id = view.state.doc.resolve(position).marks()
+          .find((mark) => mark.type.name === 'noteHighlight')?.attrs.id as string | undefined
+        if (id) {
+          setActiveNoteId(id)
+          setNotesOpen(true)
+        }
+        return false
+      },
       handlePaste: (view, event) => {
         const file = getPastedImage(event)
         if (!file) return false
@@ -730,6 +755,46 @@ export default function MarkdownEditor({
       }
     }
   }, [extensions])
+
+  useEffect(() => {
+    if (!editor) return
+    const refreshNotes = () => setNotes(collectNotes(editor))
+    refreshNotes()
+    editor.on('update', refreshNotes)
+    return () => {
+      editor.off('update', refreshNotes)
+    }
+  }, [editor])
+
+  function annotateSelection() {
+    const id = addNote(editor, noteColor)
+    if (!id) return
+    setNotes(collectNotes(editor))
+    setActiveNoteId(id)
+    setNotesOpen(true)
+  }
+
+  const notesPanel = notesOpen ? (
+    <NotesPanel
+      notes={notes}
+      activeId={activeNoteId}
+      onActivate={(id) => {
+        setActiveNoteId(id)
+        if (!rawMarkdownMode) selectNote(editor, id)
+      }}
+      onFocusNote={setActiveNoteId}
+      onChange={(id, attrs) => {
+        if (attrs.color) setNoteColor(attrs.color)
+        updateNote(editor, id, attrs)
+        setNotes(collectNotes(editor))
+      }}
+      onDelete={(id) => {
+        removeNote(editor, id)
+        setNotes(collectNotes(editor))
+        setActiveNoteId((current) => current === id ? null : current)
+      }}
+    />
+  ) : null
 
   useEffect(() => {
     if (!correctionMode) {
@@ -1171,6 +1236,16 @@ export default function MarkdownEditor({
             <button type="button" title="Séparateur" onClick={() => editor.chain().focus().setHorizontalRule().run()}>—</button>
             <button type="button" title="Insérer une image" onClick={() => void insertImageFromFile()}>Image</button>
             <button type="button" title="Insérer deux colonnes de texte" onClick={insertColumns}>Colonnes</button>
+            <span className="toolbar-separator" />
+            <button
+              type="button"
+              className={`note-add-button note-${noteColor}`}
+              title="Surligner la sélection et ajouter un commentaire"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={annotateSelection}
+            >
+              Annoter
+            </button>
           </>
         )}
         <button
@@ -1191,6 +1266,17 @@ export default function MarkdownEditor({
         >
           {rawMarkdownMode ? 'Mode visuel' : 'Markdown brut'}
         </button>
+        {!rawMarkdownMode && (
+          <button
+            type="button"
+            className={`notes-toggle ${notesOpen ? 'active' : ''}`}
+            title="Afficher ou masquer le panneau de notes"
+            aria-pressed={notesOpen}
+            onClick={() => setNotesOpen((current) => !current)}
+          >
+            Notes <span className="document-outline-count" aria-hidden="true">{notes.length}</span>
+          </button>
+        )}
         {outlineControl}
         <div className="page-find-toolbar" role="search" aria-label="Rechercher dans cette page">
           <input
@@ -1260,7 +1346,7 @@ export default function MarkdownEditor({
             <pre className="raw-markdown-print">{value}</pre>
           </div>
         ) : (
-          <div className={`writing-correction-layout ${correctionMode ? 'with-corrections' : ''}`}>
+          <div className={`writing-correction-layout ${correctionMode || notesOpen ? 'with-corrections' : ''}`}>
             <div className="visual-editor-surface" onContextMenu={showContextMenu}>
               <div className="visual-editor-main">
                 <EditorContent editor={editor} />
@@ -1418,7 +1504,12 @@ export default function MarkdownEditor({
                 </div>
               )}
             </div>
-            {frenchCorrectionPanel}
+            {(correctionMode || notesOpen) && (
+              <div className="side-panels">
+                {notesPanel}
+                {frenchCorrectionPanel}
+              </div>
+            )}
           </div>
         )}
       </div>
