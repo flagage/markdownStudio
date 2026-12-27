@@ -210,3 +210,58 @@ export function splitCardText(text: string): { title: string; badges: KanbanBadg
     .trim()
   return { title: title || text, badges }
 }
+
+const MERMAID_PRIORITIES: Record<string, string> = {
+  'very high': 'très-haute',
+  high: 'haute',
+  low: 'basse',
+  'very low': 'très-basse'
+}
+
+function parseMermaidMetadata(raw: string): string[] {
+  const tokens: string[] = []
+  for (const match of raw.matchAll(/(\w+)\s*:\s*(?:"([^"]*)"|'([^']*)'|([^,}\s]+))/g)) {
+    const key = match[1].toLowerCase()
+    const value = (match[2] ?? match[3] ?? match[4] ?? '').trim()
+    if (!value) continue
+    if (key === 'assigned') tokens.push(`@${value.replace(/\s+/g, '-')}`)
+    else if (key === 'ticket') tokens.push(`#${value.replace(/\s+/g, '-')}`)
+    else if (key === 'priority') {
+      tokens.push(`!${MERMAID_PRIORITIES[value.toLowerCase()] ?? value.toLowerCase().replace(/\s+/g, '-')}`)
+    }
+  }
+  return tokens
+}
+
+export function isMermaidKanban(source: string): boolean {
+  return /^\s*(?:---[\s\S]*?\n---\s*\n)?\s*kanban\b/.test(source)
+}
+
+// Returns null when the source is not a Mermaid kanban diagram.
+export function mermaidKanbanToMarkdown(source: string): string | null {
+  if (!isMermaidKanban(source)) return null
+  const body = source.replace(/^\s*---[\s\S]*?\n---\s*\n/, '')
+  const lines = body.split(/\r?\n/)
+  const start = lines.findIndex((line) => /^\s*kanban\b/.test(line))
+  const out: string[] = []
+  let columnIndent: number | null = null
+
+  for (const line of lines.slice(start + 1)) {
+    if (!line.trim() || line.trim().startsWith('%%')) continue
+    const indent = line.length - line.trimStart().length
+    const match = line.trim().match(/^([^\s[@]+)?\s*(?:\[(.*?)\])?\s*(?:@\{(.*)\})?\s*$/)
+    if (!match) continue
+    const label = (match[2] ?? match[1] ?? '').replace(/^["`]|["`]$/g, '').trim()
+    if (!label) continue
+    columnIndent ??= indent
+    if (indent <= columnIndent) {
+      if (out.length > 0) out.push('')
+      out.push(`## ${cleanText(label)}`)
+    } else {
+      if (out.length === 0) out.push('## Sans titre')
+      const metadata = match[3] ? parseMermaidMetadata(match[3]) : []
+      out.push(formatCard([cleanText(label), ...metadata].join(' '), false))
+    }
+  }
+  return out.length > 0 ? out.join('\n') : null
+}

@@ -4,6 +4,7 @@ import {
   addColumn,
   deleteColumn,
   deleteCard,
+  mermaidKanbanToMarkdown,
   moveCard,
   parseKanban,
   renameColumn,
@@ -86,5 +87,23 @@ describe('kanbanMarkdown', () => {
         { kind: '!', value: 'haute' }
       ]
     })
+  })
+
+  it('converts a Mermaid kanban diagram', () => {
+    const mermaid = [
+      'kanban',
+      '  todo[Backlog]',
+      '    spec[Écrire les specs]@{ assigned: "Fred", ticket: "42", priority: "Very High" }',
+      '  done[Terminé]',
+      '    review[Valider]'
+    ].join('\n')
+    expect(mermaidKanbanToMarkdown(mermaid)).toBe([
+      '## Backlog',
+      '- [ ] Écrire les specs @Fred #42 !très-haute',
+      '',
+      '## Terminé',
+      '- [ ] Valider'
+    ].join('\n'))
+    expect(mermaidKanbanToMarkdown('flowchart TD\n  A-->B')).toBeNull()
   })
 })

@@ -31,7 +31,7 @@ import {
 } from './noteHighlight'
 import { getMermaidSyntaxHelp, mermaidTemplates } from './mermaidTemplates'
 import { markdownColumnsTokenizer } from '../../shared/columnsMarkdown'
-import { KANBAN_TEMPLATE } from '../../shared/kanbanMarkdown'
+import { KANBAN_TEMPLATE, mermaidKanbanToMarkdown } from '../../shared/kanbanMarkdown'
 import {
   analyzeFrenchText,
   findFrenchLearningAnchorOffset,
@@ -289,8 +289,22 @@ function MermaidCodeBlockView(props: NodeViewProps) {
   return <DiagramCodeBlockView {...props} />
 }
 
-function DiagramCodeBlockView({ node }: NodeViewProps) {
+function DiagramCodeBlockView({ node, editor, getPos }: NodeViewProps) {
   const [editing, setEditing] = useState(false)
+  const kanbanMarkdown = node.attrs.language === 'mermaid'
+    ? mermaidKanbanToMarkdown(node.textContent)
+    : null
+
+  function convertToMarkdownKanban() {
+    const pos = getPos()
+    if (kanbanMarkdown === null || typeof pos !== 'number') return
+    const { state, view } = editor
+    const from = pos + 1
+    const transaction = state.tr
+      .replaceWith(from, from + node.content.size, state.schema.text(kanbanMarkdown))
+      .setNodeMarkup(pos, undefined, { ...node.attrs, language: 'kanban' })
+    view.dispatch(transaction)
+  }
   const isMermaid = node.attrs.language === 'mermaid'
   const syntaxHelp = isMermaid ? getMermaidSyntaxHelp(node.textContent) : null
   const syntaxExample = syntaxHelp
@@ -303,7 +317,18 @@ function DiagramCodeBlockView({ node }: NodeViewProps) {
         <div className="mermaid-preview">
           <div className="mermaid-heading">
             <span>DIAGRAMME MERMAID</span>
-            <button type="button" onClick={() => setEditing(true)}>Modifier le code</button>
+            <span>
+              {kanbanMarkdown !== null && (
+                <button
+                  type="button"
+                  title="Remplace le diagramme par un tableau Kanban éditable (annulable avec Ctrl+Z)"
+                  onClick={convertToMarkdownKanban}
+                >
+                  Convertir en Kanban Markdown
+                </button>
+              )}
+              <button type="button" onClick={() => setEditing(true)}>Modifier le code</button>
+            </span>
           </div>
           <MermaidDiagram chart={node.textContent} />
         </div>
