@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { marked, type Token, type TokensList } from 'marked'
+import { Marked, type Tokens } from 'marked'
 import { markedColumnsExtension } from '../../shared/columnsMarkdown'
 import { splitSlides } from '../../shared/presentation'
+import { isMermaidKanban, mermaidKanbanToMarkdown } from '../../shared/kanbanMarkdown'
+import KanbanBoard from './KanbanBoard'
 import MermaidDiagram from './MermaidDiagram'
-
-marked.use(markedColumnsExtension)
 
 function sanitizeHtml(html: string): string {
   const doc = new DOMParser().parseFromString(html, 'text/html')
@@ -20,20 +20,64 @@ function sanitizeHtml(html: string): string {
 }
 
 function SlideContent({ markdown }: { markdown: string }) {
-  const parts = useMemo((): Array<{ mermaid: string } | { html: string }> => {
-    const tokens = marked.lexer(markdown)
-    return tokens.map((token: Token) => {
-      if (token.type === 'code' && token.lang?.trim().toLowerCase() === 'mermaid') {
-        return { mermaid: String(token.text) }
+  const parts = useMemo((): Array<{ mermaid: string } | { kanban: string } | { html: string }> => {
+    const diagrams: string[] = []
+    const kanbanBoards: string[] = []
+    const marked = new Marked(markedColumnsExtension, {
+      gfm: true,
+      renderer: {
+        code(token: Tokens.Code) {
+          const language = token.lang?.trim().toLowerCase()
+          if (language === 'kanban') {
+            const index = kanbanBoards.length
+            kanbanBoards.push(String(token.text))
+            return `<div class="presentation-kanban-placeholder" data-kanban-index="${index}"></div>`
+          }
+          if (language === 'mermaid') {
+            const kanban = isMermaidKanban(String(token.text))
+              ? mermaidKanbanToMarkdown(String(token.text))
+              : null
+            if (kanban !== null) {
+              const index = kanbanBoards.length
+              kanbanBoards.push(kanban)
+              return `<div class="presentation-kanban-placeholder" data-kanban-index="${index}"></div>`
+            }
+            const index = diagrams.length
+            diagrams.push(String(token.text))
+            return `<div class="presentation-mermaid-placeholder" data-mermaid-index="${index}"></div>`
+          }
+          return false
+        }
       }
-      return { html: sanitizeHtml(marked.parser(Object.assign([token], { links: tokens.links }) as TokensList)) }
     })
+    const html = marked.parse(markdown) as string
+    const placeholderPattern =
+      /<div class="presentation-(mermaid|kanban)-placeholder" data-(?:mermaid|kanban)-index="(\d+)"><\/div>/g
+    const result: Array<{ mermaid: string } | { kanban: string } | { html: string }> = []
+    let cursor = 0
+    for (const match of html.matchAll(placeholderPattern)) {
+      const before = html.slice(cursor, match.index)
+      if (before.trim()) result.push({ html: sanitizeHtml(before) })
+      if (match[1] === 'kanban') {
+        const board = kanbanBoards[Number(match[2])]
+        if (board !== undefined) result.push({ kanban: board })
+      } else {
+        const diagram = diagrams[Number(match[2])]
+        if (diagram !== undefined) result.push({ mermaid: diagram })
+      }
+      cursor = (match.index ?? 0) + match[0].length
+    }
+    const after = html.slice(cursor)
+    if (after.trim()) result.push({ html: sanitizeHtml(after) })
+    return result
   }, [markdown])
 
   return (
     <>
       {parts.map((part, index) => 'mermaid' in part
         ? <MermaidDiagram key={index} chart={part.mermaid} />
+        : 'kanban' in part
+          ? <KanbanBoard key={index} source={part.kanban} onChange={() => undefined} readOnly />
         : <div key={index} dangerouslySetInnerHTML={{ __html: part.html }} />)}
     </>
   )

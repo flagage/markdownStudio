@@ -17,6 +17,7 @@ import TaskItem from '@tiptap/extension-task-item'
 import TaskList from '@tiptap/extension-task-list'
 import { convertEmojiShortcodes, getEmojiShortcode } from './markdownEmoji'
 import MermaidDiagram from './MermaidDiagram'
+import KanbanBoard from './KanbanBoard'
 import NotesPanel from './NotesPanel'
 import {
   addNote,
@@ -30,6 +31,8 @@ import {
 } from './noteHighlight'
 import { getMermaidSyntaxHelp, mermaidTemplates } from './mermaidTemplates'
 import { markdownColumnsTokenizer } from '../../shared/columnsMarkdown'
+import { KANBAN_TEMPLATE, isMermaidKanban } from '../../shared/kanbanMarkdown'
+import { mermaidKanbanOps } from '../../shared/mermaidKanban'
 import {
   analyzeFrenchText,
   findFrenchLearningAnchorOffset,
@@ -253,9 +256,51 @@ const SearchHighlight = Extension.create({
   }
 })
 
-function MermaidCodeBlockView({ node }: NodeViewProps) {
+function KanbanCodeBlockView({ node, editor, getPos }: NodeViewProps) {
   const [editing, setEditing] = useState(false)
+
+  function replaceSource(source: string) {
+    const pos = getPos()
+    if (typeof pos !== 'number') return
+    const { state, view } = editor
+    const from = pos + 1
+    const to = from + node.content.size
+    const transaction = source
+      ? state.tr.replaceWith(from, to, state.schema.text(source))
+      : state.tr.delete(from, to)
+    view.dispatch(transaction)
+  }
+
+  return (
+    <NodeViewWrapper className="code-block-node kanban-node">
+      <div className="mermaid-heading">
+        <span>{editing ? 'MARKDOWN DU TABLEAU KANBAN' : 'TABLEAU KANBAN'}</span>
+        <button type="button" onClick={() => setEditing(!editing)}>
+          {editing ? 'Terminer' : 'Modifier le Markdown'}
+        </button>
+      </div>
+      {!editing && <KanbanBoard source={node.textContent} onChange={replaceSource} />}
+      <NodeViewContent className={`code-block-content ${editing ? '' : 'hidden-code'}`} />
+    </NodeViewWrapper>
+  )
+}
+
+function MermaidCodeBlockView(props: NodeViewProps) {
+  if (props.node.attrs.language === 'kanban') return <KanbanCodeBlockView {...props} />
+  return <DiagramCodeBlockView {...props} />
+}
+
+function DiagramCodeBlockView({ node, editor, getPos }: NodeViewProps) {
+  const [editing, setEditing] = useState(false)
+  function replaceMermaidSource(source: string) {
+    const pos = getPos()
+    if (typeof pos !== 'number') return
+    const { state, view } = editor
+    const from = pos + 1
+    view.dispatch(state.tr.replaceWith(from, from + node.content.size, state.schema.text(source)))
+  }
   const isMermaid = node.attrs.language === 'mermaid'
+  const isKanban = isMermaid && isMermaidKanban(node.textContent)
   const syntaxHelp = isMermaid ? getMermaidSyntaxHelp(node.textContent) : null
   const syntaxExample = syntaxHelp
     ? mermaidTemplates.find(({ id }) => id === syntaxHelp.templateId)?.code
@@ -267,9 +312,20 @@ function MermaidCodeBlockView({ node }: NodeViewProps) {
         <div className="mermaid-preview">
           <div className="mermaid-heading">
             <span>DIAGRAMME MERMAID</span>
-            <button type="button" onClick={() => setEditing(true)}>Modifier le code</button>
+            <span>
+              <button type="button" onClick={() => setEditing(true)}>Modifier le code</button>
+            </span>
           </div>
-          <MermaidDiagram chart={node.textContent} />
+          {isKanban
+            ? (
+              <KanbanBoard
+                source={node.textContent}
+                onChange={replaceMermaidSource}
+                ops={mermaidKanbanOps}
+                showChecks={false}
+              />
+            )
+            : <MermaidDiagram chart={node.textContent} />}
         </div>
       )}
       {isMermaid && editing ? (
@@ -1113,6 +1169,19 @@ export default function MarkdownEditor({
     setMermaidPickerOpen(false)
   }
 
+  function insertKanban() {
+    editor
+      .chain()
+      .focus()
+      .insertContent({
+        type: 'codeBlock',
+        attrs: { language: 'kanban' },
+        content: [{ type: 'text', text: KANBAN_TEMPLATE }]
+      })
+      .run()
+    setContextMenu(null)
+  }
+
   function insertColumns() {
     editor.chain().focus().insertContent({
       type: 'markdownColumns',
@@ -1236,6 +1305,7 @@ export default function MarkdownEditor({
             <button type="button" title="Séparateur" onClick={() => editor.chain().focus().setHorizontalRule().run()}>—</button>
             <button type="button" title="Insérer une image" onClick={() => void insertImageFromFile()}>Image</button>
             <button type="button" title="Insérer deux colonnes de texte" onClick={insertColumns}>Colonnes</button>
+            <button type="button" title="Insérer un tableau Kanban" onClick={insertKanban}>Kanban</button>
             <span className="toolbar-separator" />
             <button
               type="button"
