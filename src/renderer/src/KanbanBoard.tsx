@@ -1,22 +1,14 @@
 import { useState } from 'react'
 import type { DragEvent, KeyboardEvent } from 'react'
-import {
-  addCard,
-  addColumn,
-  deleteCard,
-  deleteColumn,
-  moveCard,
-  parseKanban,
-  renameColumn,
-  setCardChecked,
-  splitCardText,
-  updateCard
-} from '../../shared/kanbanMarkdown'
+import { markdownKanbanOps, splitCardText } from '../../shared/kanbanMarkdown'
+import type { KanbanOps } from '../../shared/kanbanMarkdown'
 
 interface KanbanBoardProps {
   source: string
   onChange: (source: string) => void
   readOnly?: boolean
+  ops?: KanbanOps
+  showChecks?: boolean
 }
 
 interface DragState {
@@ -27,7 +19,14 @@ interface DragState {
 type Editing = { kind: 'card'; column: number; card: number } |
   { kind: 'column'; column: number } | null
 
-export default function KanbanBoard({ source, onChange, readOnly = false }: KanbanBoardProps) {
+export default function KanbanBoard({
+  source,
+  onChange,
+  readOnly = false,
+  ops = markdownKanbanOps,
+  showChecks = true
+}: KanbanBoardProps) {
+  const { addCard, addColumn, deleteCard, deleteColumn, moveCard, parseKanban, renameColumn, setCardChecked, updateCard } = ops
   const model = parseKanban(source)
   const [drag, setDrag] = useState<DragState | null>(null)
   const [dropTarget, setDropTarget] = useState<{ column: number; index: number } | null>(null)
@@ -179,14 +178,14 @@ export default function KanbanBoard({ source, onChange, readOnly = false }: Kanb
                       ? dropTarget.index
                       : cardIndex)}
                   >
-                    <input
+                    {showChecks && <input
                       type="checkbox"
                       checked={card.checked}
                       disabled={readOnly}
                       aria-label={`Terminer ${title}`}
                       onChange={(event) =>
                         commit(setCardChecked(source, columnIndex, cardIndex, event.target.checked))}
-                    />
+                    />}
                     <div className="kanban-card-body">
                       {isEditing ? (
                         <input

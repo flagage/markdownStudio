@@ -31,7 +31,8 @@ import {
 } from './noteHighlight'
 import { getMermaidSyntaxHelp, mermaidTemplates } from './mermaidTemplates'
 import { markdownColumnsTokenizer } from '../../shared/columnsMarkdown'
-import { KANBAN_TEMPLATE, mermaidKanbanToMarkdown } from '../../shared/kanbanMarkdown'
+import { KANBAN_TEMPLATE, isMermaidKanban, mermaidKanbanToMarkdown } from '../../shared/kanbanMarkdown'
+import { mermaidKanbanOps } from '../../shared/mermaidKanban'
 import {
   analyzeFrenchText,
   findFrenchLearningAnchorOffset,
@@ -305,7 +306,15 @@ function DiagramCodeBlockView({ node, editor, getPos }: NodeViewProps) {
       .setNodeMarkup(pos, undefined, { ...node.attrs, language: 'kanban' })
     view.dispatch(transaction)
   }
+  function replaceMermaidSource(source: string) {
+    const pos = getPos()
+    if (typeof pos !== 'number') return
+    const { state, view } = editor
+    const from = pos + 1
+    view.dispatch(state.tr.replaceWith(from, from + node.content.size, state.schema.text(source)))
+  }
   const isMermaid = node.attrs.language === 'mermaid'
+  const isKanban = isMermaid && isMermaidKanban(node.textContent)
   const syntaxHelp = isMermaid ? getMermaidSyntaxHelp(node.textContent) : null
   const syntaxExample = syntaxHelp
     ? mermaidTemplates.find(({ id }) => id === syntaxHelp.templateId)?.code
@@ -330,7 +339,16 @@ function DiagramCodeBlockView({ node, editor, getPos }: NodeViewProps) {
               <button type="button" onClick={() => setEditing(true)}>Modifier le code</button>
             </span>
           </div>
-          <MermaidDiagram chart={node.textContent} />
+          {isKanban
+            ? (
+              <KanbanBoard
+                source={node.textContent}
+                onChange={replaceMermaidSource}
+                ops={mermaidKanbanOps}
+                showChecks={false}
+              />
+            )
+            : <MermaidDiagram chart={node.textContent} />}
         </div>
       )}
       {isMermaid && editing ? (

@@ -16,6 +16,30 @@ export interface KanbanBoardModel {
   columns: KanbanColumn[]
 }
 
+export interface KanbanOps {
+  parseKanban: (source: string) => KanbanBoardModel
+  addCard: (source: string, columnIndex: number, text: string) => string
+  updateCard: (source: string, columnIndex: number, cardIndex: number, text: string) => string
+  setCardChecked: (source: string, columnIndex: number, cardIndex: number, checked: boolean) => string
+  deleteCard: (source: string, columnIndex: number, cardIndex: number) => string
+  moveCard: (source: string, fromColumn: number, fromIndex: number, toColumn: number, toIndex: number) => string
+  addColumn: (source: string, title: string) => string
+  renameColumn: (source: string, columnIndex: number, title: string) => string
+  deleteColumn: (source: string, columnIndex: number) => string
+}
+
+export const markdownKanbanOps: KanbanOps = {
+  parseKanban,
+  addCard,
+  updateCard,
+  setCardChecked,
+  deleteCard,
+  moveCard,
+  addColumn,
+  renameColumn,
+  deleteColumn
+}
+
 const COLUMN_PATTERN = /^## +(.*?)\s*$/
 const CARD_PATTERN = /^- \[([ xX])\] ?(.*?)\s*$/
 const CONTINUATION_PATTERN = /^( {2,}|\t)\S/
@@ -218,7 +242,7 @@ const MERMAID_PRIORITIES: Record<string, string> = {
   'very low': 'très-basse'
 }
 
-function parseMermaidMetadata(raw: string): string[] {
+export function parseMermaidMetadata(raw: string): string[] {
   const tokens: string[] = []
   for (const match of raw.matchAll(/(\w+)\s*:\s*(?:"([^"]*)"|'([^']*)'|([^,}\s]+))/g)) {
     const key = match[1].toLowerCase()
