@@ -31,7 +31,7 @@ import {
 } from './noteHighlight'
 import { getMermaidSyntaxHelp, mermaidTemplates } from './mermaidTemplates'
 import { markdownColumnsTokenizer } from '../../shared/columnsMarkdown'
-import { KANBAN_TEMPLATE, isMermaidKanban, mermaidKanbanToMarkdown } from '../../shared/kanbanMarkdown'
+import { KANBAN_TEMPLATE, isMermaidKanban } from '../../shared/kanbanMarkdown'
 import { mermaidKanbanOps } from '../../shared/mermaidKanban'
 import {
   analyzeFrenchText,
@@ -292,20 +292,6 @@ function MermaidCodeBlockView(props: NodeViewProps) {
 
 function DiagramCodeBlockView({ node, editor, getPos }: NodeViewProps) {
   const [editing, setEditing] = useState(false)
-  const kanbanMarkdown = node.attrs.language === 'mermaid'
-    ? mermaidKanbanToMarkdown(node.textContent)
-    : null
-
-  function convertToMarkdownKanban() {
-    const pos = getPos()
-    if (kanbanMarkdown === null || typeof pos !== 'number') return
-    const { state, view } = editor
-    const from = pos + 1
-    const transaction = state.tr
-      .replaceWith(from, from + node.content.size, state.schema.text(kanbanMarkdown))
-      .setNodeMarkup(pos, undefined, { ...node.attrs, language: 'kanban' })
-    view.dispatch(transaction)
-  }
   function replaceMermaidSource(source: string) {
     const pos = getPos()
     if (typeof pos !== 'number') return
@@ -327,15 +313,6 @@ function DiagramCodeBlockView({ node, editor, getPos }: NodeViewProps) {
           <div className="mermaid-heading">
             <span>DIAGRAMME MERMAID</span>
             <span>
-              {kanbanMarkdown !== null && (
-                <button
-                  type="button"
-                  title="Remplace le diagramme par un tableau Kanban éditable (annulable avec Ctrl+Z)"
-                  onClick={convertToMarkdownKanban}
-                >
-                  Convertir en Kanban Markdown
-                </button>
-              )}
               <button type="button" onClick={() => setEditing(true)}>Modifier le code</button>
             </span>
           </div>
