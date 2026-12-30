@@ -1,5 +1,5 @@
 import { createCipheriv, randomBytes, randomUUID, scryptSync } from 'node:crypto'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { copyFile, cp, mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
 import { writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -108,5 +108,116 @@ describe('PasswordVault', () => {
     expect(migratedVault.list()).toEqual([legacyEntry])
     expect(migratedVault.listNotes()).toMatchObject([{ title: 'Nouvelle note', content: '# Privé' }])
     await migratedVault.lock()
+  })
+
+  it('creates an encrypted shared copy and prevents overwriting a newer visible version', async () => {
+    directory = await mkdtemp(path.join(tmpdir(), 'plumelier-shared-'))
+    const localPath = path.join(directory, 'local.json')
+    const sharedPath = path.join(directory, 'shared')
+    const local = new PasswordVault(localPath)
+    const password = 'une longue phrase secrète'
+    await local.initialize(password)
+    await local.save({ service: 'Local', username: '', password: 'mot-de-passe-secret', url: '', notes: '' })
+    await local.saveNote({ title: 'Confidentiel', content: 'une note privée' })
+    await local.copyToSharedDirectory(sharedPath)
+    await expect(local.copyToSharedDirectory(sharedPath)).rejects.toThrow()
+
+    const a = new PasswordVault(sharedPath, true)
+    const b = new PasswordVault(sharedPath, true)
+    await expect(a.unlock('mauvaise phrase')).rejects.toThrow('incorrecte')
+    await a.unlock(password)
+    await b.unlock(password)
+    expect(a.list()[0].service).toBe('Local')
+    expect(a.listNotes()[0].content).toBe('une note privée')
+    await a.save({ service: 'Machine A', username: '', password: 'secret-a', url: '', notes: '' })
+    await expect(b.save({ service: 'Machine B', username: '', password: 'secret-b', url: '', notes: '' }))
+      .rejects.toThrow('a changé')
+    expect(b.list().map((entry) => entry.service)).toEqual(['Local'])
+    expect(local.list().map((entry) => entry.service)).toEqual(['Local'])
+    for (const file of await readdir(sharedPath)) {
+      const contents = await readFile(path.join(sharedPath, file), 'utf8')
+      expect(contents).not.toContain('mot-de-passe-secret')
+      expect(contents).not.toContain('une note privée')
+    }
+    await Promise.all([a.lock(), b.lock(), local.lock()])
+  })
+
+  it('retains offline versions and resolves a conflict without deleting either version', async () => {
+    directory = await mkdtemp(path.join(tmpdir(), 'plumelier-conflict-'))
+    const local = new PasswordVault(path.join(directory, 'local.json'))
+    const sharedA = path.join(directory, 'machine-a')
+    const sharedB = path.join(directory, 'machine-b')
+    const password = 'une longue phrase secrète'
+    await local.initialize(password)
+    await local.copyToSharedDirectory(sharedA)
+    await cp(sharedA, sharedB, { recursive: true })
+    const a = new PasswordVault(sharedA, true)
+    const b = new PasswordVault(sharedB, true)
+    await a.unlock(password)
+    await b.unlock(password)
+    await a.save({ service: 'Machine A', username: '', password: 'secret-a', url: '', notes: '' })
+    await b.save({ service: 'Machine B', username: '', password: 'secret-b', url: '', notes: '' })
+    const filesA = await readdir(sharedA)
+    for (const file of await readdir(sharedB)) {
+      if (!filesA.includes(file)) await copyFile(path.join(sharedB, file), path.join(sharedA, file))
+    }
+    await expect(a.saveNote({ title: 'Note', content: 'texte' })).rejects.toThrow('conflit')
+    await a.lock()
+    await a.unlock(password)
+    const conflicts = await a.conflictVersions()
+    expect(conflicts).toHaveLength(2)
+    expect(conflicts.map((item) => item.entries[0].service).sort()).toEqual(['Machine A', 'Machine B'])
+    const chosen = conflicts.find((item) => item.entries[0].service === 'Machine B')!
+    await expect(a.resolveConflict(chosen.id, [chosen.id])).rejects.toThrow('versions ont changé')
+    await a.resolveConflict(chosen.id, conflicts.map((item) => item.id))
+    expect(a.list()[0].service).toBe('Machine B')
+    expect(await a.conflictVersions()).toEqual([])
+    expect((await a.history()).flatMap((version) => version.entries.map((entry) => entry.service)))
+      .toEqual(expect.arrayContaining(['Machine A', 'Machine B']))
+    expect(await readdir(sharedA)).toHaveLength(4)
+    await a.lock()
+    await expect(a.history()).rejects.toThrow('verrouillé')
+    await a.unlock(password)
+    expect(a.list()[0].service).toBe('Machine B')
+    const filesB = await readdir(sharedB)
+    for (const file of await readdir(sharedA)) {
+      if (!filesB.includes(file)) await copyFile(path.join(sharedA, file), path.join(sharedB, file))
+    }
+    await b.lock()
+    await b.unlock(password)
+    expect(await b.conflictVersions()).toEqual([])
+    expect(b.list()[0].service).toBe('Machine B')
+    await Promise.all([a.lock(), b.lock(), local.lock()])
+  })
+
+  it('rejects missing ancestors instead of using an incomplete synchronized history', async () => {
+    directory = await mkdtemp(path.join(tmpdir(), 'plumelier-incomplete-'))
+    const local = new PasswordVault(path.join(directory, 'local.json'))
+    const sharedPath = path.join(directory, 'shared')
+    const password = 'une longue phrase secrète'
+    await local.initialize(password)
+    await local.copyToSharedDirectory(sharedPath)
+    const shared = new PasswordVault(sharedPath, true)
+    await shared.unlock(password)
+    const [root] = await readdir(sharedPath)
+    await shared.save({ service: 'A', username: '', password: 'secret', url: '', notes: '' })
+    await shared.lock()
+    await rm(path.join(sharedPath, root))
+    await expect(shared.unlock(password)).rejects.toThrow('incomplet')
+    await local.lock()
+  })
+
+  it('refuses to proceed when the synchronization provider leaves a conflict file', async () => {
+    directory = await mkdtemp(path.join(tmpdir(), 'plumelier-provider-conflict-'))
+    const local = new PasswordVault(path.join(directory, 'local.json'))
+    const sharedPath = path.join(directory, 'shared')
+    const password = 'une longue phrase secrète'
+    await local.initialize(password)
+    await local.copyToSharedDirectory(sharedPath)
+    const [file] = await readdir(sharedPath)
+    await copyFile(path.join(sharedPath, file), path.join(sharedPath, 'copie en conflit.json'))
+    const shared = new PasswordVault(sharedPath, true)
+    await expect(shared.unlock(password)).rejects.toThrow('fichier de conflit')
+    await local.lock()
   })
 })

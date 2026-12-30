@@ -58,6 +58,13 @@ interface PasswordVaultNote {
   content: string
 }
 
+interface VaultConflictVersion {
+  id: string
+  createdAt: string
+  entries: PasswordVaultEntry[]
+  notes: PasswordVaultNote[]
+}
+
 interface Window {
   workspace: {
     select: () => Promise<WorkspaceInfo | null>
@@ -131,7 +138,13 @@ interface Window {
     listTemplates: () => Promise<UserTemplate[]>
     createTemplate: (name: string, content: string) => Promise<UserTemplate[]>
     deleteTemplate: (id: string) => Promise<UserTemplate[]>
-    passwordVaultStatus: () => Promise<{ initialized: boolean }>
+    passwordVaultStatus: () => Promise<{ initialized: boolean; shared: boolean; path: string }>
+    passwordVaultOpenShared: () => Promise<boolean>
+    passwordVaultShareCopy: () => Promise<boolean>
+    passwordVaultUseLocal: () => Promise<void>
+    passwordVaultConflicts: () => Promise<VaultConflictVersion[]>
+    passwordVaultHistory: () => Promise<VaultConflictVersion[]>
+    passwordVaultResolveConflict: (id: string, heads: string[]) => Promise<void>
     passwordVaultInitialize: (masterPassword: string) => Promise<void>
     passwordVaultUnlock: (masterPassword: string) => Promise<void>
     passwordVaultLock: () => Promise<void>

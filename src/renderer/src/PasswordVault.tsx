@@ -23,10 +23,47 @@ const emptyDraft: VaultDraft = {
   notes: ''
 }
 
+function VersionDetails({ version, onChoose, busy }: {
+  version: VaultConflictVersion
+  onChoose?: () => void
+  busy: boolean
+}) {
+  const [revealed, setRevealed] = useState<Set<string>>(new Set())
+  return (
+    <details>
+      <summary>{new Date(version.createdAt).toLocaleString('fr-FR')} — {version.id}</summary>
+      <p>{version.entries.length} compte(s), {version.notes.length} note(s)</p>
+      {version.entries.map((entry) => (
+        <div key={entry.id}>
+          <strong>{entry.service}</strong>
+          <p>Identifiant : {entry.username}</p>
+          <p>Mot de passe : {revealed.has(entry.id) ? entry.password : '••••••••'}
+            <button type="button" aria-label={`${revealed.has(entry.id) ? 'Masquer' : 'Afficher'} le mot de passe de ${entry.service}, version ${version.id}`} onClick={() => setRevealed((current) => {
+              const next = new Set(current)
+              if (next.has(entry.id)) next.delete(entry.id)
+              else next.add(entry.id)
+              return next
+            })}>{revealed.has(entry.id) ? 'Masquer' : 'Afficher'}</button>
+          </p>
+          <p>Adresse : {entry.url}</p>
+          <p>Notes : {entry.notes}</p>
+        </div>
+      ))}
+      {version.notes.map((note) => <div key={note.id}><strong>{note.title}</strong><pre>{note.content}</pre></div>)}
+      {onChoose && <button type="button" className="vault-secondary-button" disabled={busy} onClick={onChoose}>
+        Conserver cette version
+      </button>}
+    </details>
+  )
+}
+
 export default function PasswordVault() {
   const [initialized, setInitialized] = useState<boolean | null>(null)
   const [unlocked, setUnlocked] = useState(false)
   const [checkingStatus, setCheckingStatus] = useState(true)
+  const [location, setLocation] = useState<{ shared: boolean; path: string } | null>(null)
+  const [conflicts, setConflicts] = useState<VaultConflictVersion[]>([])
+  const [history, setHistory] = useState<VaultConflictVersion[] | null>(null)
   const [entries, setEntries] = useState<PasswordVaultEntry[]>([])
   const [notes, setNotes] = useState<PasswordVaultNote[]>([])
   const [vaultSection, setVaultSection] = useState<'passwords' | 'notes'>('passwords')
@@ -45,6 +82,7 @@ export default function PasswordVault() {
     try {
       const status = await window.workspace.passwordVaultStatus()
       setInitialized(status.initialized)
+      setLocation({ shared: status.shared, path: status.path })
     } catch (reason) {
       setInitialized(null)
       setError(reason instanceof Error ? reason.message : String(reason))
@@ -69,6 +107,14 @@ export default function PasswordVault() {
     try {
       if (initialized) await window.workspace.passwordVaultUnlock(masterPassword)
       else await window.workspace.passwordVaultInitialize(masterPassword)
+      setInitialized(true)
+      const versions = await window.workspace.passwordVaultConflicts()
+      if (versions.length > 0) {
+        setConflicts(versions)
+        setMasterPassword('')
+        setConfirmation('')
+        return
+      }
       const [savedEntries, savedNotes] = await Promise.all([
         window.workspace.passwordVaultList(),
         window.workspace.passwordVaultListNotes()
@@ -89,6 +135,7 @@ export default function PasswordVault() {
 
   async function lockVault() {
     if (busy) return
+    if ((draft || noteDraft) && !window.confirm('Le brouillon non enregistré sera perdu. Verrouiller le coffre ?')) return
     setBusy(true)
     setError(null)
     try {
@@ -99,7 +146,82 @@ export default function PasswordVault() {
       setNoteDraft(null)
       setSelectedNoteId(null)
       setRevealedIds(new Set())
+      setConflicts([])
+      setHistory(null)
       setUnlocked(false)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function changeLocation(action: 'open' | 'copy' | 'local') {
+    if (busy) return
+    if (action === 'copy') {
+      if (!window.confirm('Choisis ensuite un dossier déjà synchronisé. Une copie chiffrée sera créée dans « Plumelier-coffre » ; le coffre local restera inchangé. Les brouillons non enregistrés seront perdus. Continuer ?')) return
+    } else if ((unlocked || conflicts.length > 0) &&
+      !window.confirm('Changer de coffre ferme le coffre actuel. Les modifications non enregistrées seront perdues. Continuer ?')) return
+    setBusy(true)
+    setError(null)
+    try {
+      const changed = action === 'open'
+        ? await window.workspace.passwordVaultOpenShared()
+        : action === 'copy'
+          ? await window.workspace.passwordVaultShareCopy()
+          : (await window.workspace.passwordVaultUseLocal(), true)
+      if (!changed) return
+      setUnlocked(false)
+      setEntries([])
+      setNotes([])
+      setDraft(null)
+      setNoteDraft(null)
+      setSelectedNoteId(null)
+      setRevealedIds(new Set())
+      setConflicts([])
+      setHistory(null)
+      setMasterPassword('')
+      setConfirmation('')
+      await checkStatus()
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function showHistory() {
+    if (busy) return
+    if (history) {
+      setHistory(null)
+      return
+    }
+    setBusy(true)
+    setError(null)
+    try {
+      setHistory(await window.workspace.passwordVaultHistory())
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function resolveConflict(version: VaultConflictVersion) {
+    if (busy || !window.confirm('Conserver cette version comme contenu actuel ? Les autres versions restent chiffrées dans l’historique, mais leurs différences ne seront pas fusionnées.')) return
+    setBusy(true)
+    setError(null)
+    try {
+      await window.workspace.passwordVaultResolveConflict(version.id, conflicts.map((item) => item.id))
+      const [savedEntries, savedNotes] = await Promise.all([
+        window.workspace.passwordVaultList(),
+        window.workspace.passwordVaultListNotes()
+      ])
+      setEntries(savedEntries)
+      setNotes(savedNotes)
+      setConflicts([])
+      setRevealedIds(new Set())
+      setUnlocked(true)
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason))
     } finally {
@@ -212,6 +334,28 @@ export default function PasswordVault() {
           <button type="button" className="primary" onClick={() => void checkStatus()}>
             Réessayer
           </button>
+          <button type="button" className="vault-secondary-button" onClick={() => void changeLocation('local')} disabled={busy}>
+            Revenir au coffre local
+          </button>
+          <button type="button" className="vault-secondary-button" onClick={() => void changeLocation('open')} disabled={busy}>
+            Ouvrir un coffre partagé
+          </button>
+        </div>
+      </section>
+    )
+  }
+
+  if (conflicts.length > 0) {
+    return (
+      <section className="vault-page">
+        <div className="vault-lock-card">
+          <h1>Versions en conflit</h1>
+          <p>Attends la fin de la synchronisation, puis compare les versions. Choisis celle à conserver comme contenu actuel : les autres restent chiffrées dans l’historique, sans fusion automatique.</p>
+          {error && <p className="vault-error" role="alert">{error}</p>}
+          {conflicts.map((version) => <VersionDetails key={version.id} version={version} busy={busy} onChoose={() => void resolveConflict(version)} />)}
+          <button type="button" className="vault-secondary-button" onClick={() => void lockVault()} disabled={busy}>
+            Verrouiller et réessayer après synchronisation
+          </button>
         </div>
       </section>
     )
@@ -264,8 +408,17 @@ export default function PasswordVault() {
             </button>
           </form>
           <p className="vault-security-note">
-            Le coffre est chiffré sur cet appareil. La phrase secrète n’est jamais enregistrée.
+            {location?.shared ? `Coffre partagé : ${location.path}` : 'Coffre local sur cet appareil.'} La phrase secrète n’est jamais enregistrée.
           </p>
+          <div className="vault-location-actions">
+            <button type="button" className="vault-secondary-button" onClick={() => void changeLocation('open')} disabled={busy}>
+              Ouvrir un coffre partagé
+            </button>
+            {location?.shared && <button type="button" className="vault-secondary-button" onClick={() => void changeLocation('local')} disabled={busy}>
+              Revenir au coffre local
+            </button>}
+          </div>
+          {location?.shared && <p className="vault-security-note">Attends la fin de la synchronisation avant d’utiliser le coffre sur une autre machine.</p>}
         </div>
       </section>
     )
@@ -283,13 +436,22 @@ export default function PasswordVault() {
     <section className="vault-page">
       <header className="vault-header">
         <div>
-          <p className="vault-eyebrow">Stockage local chiffré</p>
+          <p className="vault-eyebrow">{location?.shared ? 'Coffre partagé chiffré' : 'Stockage local chiffré'}</p>
           <h1>{vaultSection === 'passwords' ? 'Coffre de mots de passe' : 'Notes secrètes'}</h1>
           <p>{vaultSection === 'passwords'
             ? `${entries.length} compte${entries.length === 1 ? '' : 's'} enregistré${entries.length === 1 ? '' : 's'}`
             : `${notes.length} note${notes.length === 1 ? '' : 's'} secrète${notes.length === 1 ? '' : 's'}`}</p>
         </div>
         <div className="vault-header-actions">
+          {location?.shared && <button type="button" className="vault-secondary-button" onClick={() => void showHistory()} disabled={busy}>
+            {history ? 'Fermer l’historique' : 'Historique'}
+          </button>}
+          {!location?.shared && <button type="button" className="vault-secondary-button" onClick={() => void changeLocation('copy')} disabled={busy}>
+            Créer une copie partagée
+          </button>}
+          <button type="button" className="vault-secondary-button" onClick={() => void changeLocation(location?.shared ? 'local' : 'open')} disabled={busy}>
+            {location?.shared ? 'Coffre local' : 'Ouvrir un coffre partagé'}
+          </button>
           {vaultSection === 'passwords' ? (
             <button type="button" className="vault-secondary-button" onClick={() => setDraft({ ...emptyDraft })}>
               Ajouter un compte
@@ -304,6 +466,11 @@ export default function PasswordVault() {
           </button>
         </div>
       </header>
+      {location?.shared && (
+        <p className="vault-shared-notice">
+          Coffre : {location.path}. Attends la fin de la synchronisation avant toute modification sur une autre machine.
+        </p>
+      )}
       <nav className="vault-section-tabs" role="tablist" aria-label="Contenu du coffre">
         <button
           type="button"
@@ -327,6 +494,13 @@ export default function PasswordVault() {
         >Notes secrètes <span>{notes.length}</span></button>
       </nav>
       {error && <p className="vault-error" role="alert">{error}</p>}
+      {history && (
+        <section className="vault-history" aria-label="Historique du coffre">
+          <h2>Historique du coffre</h2>
+          <p>Les anciennes versions restent chiffrées et peuvent contenir des mots de passe supprimés. Consulte-les pour recopier manuellement les données nécessaires.</p>
+          {history.map((version) => <VersionDetails key={version.id} version={version} busy={busy} />)}
+        </section>
+      )}
       {vaultSection === 'passwords' && draft && (
         <form className="vault-entry-form" onSubmit={(event) => void saveEntry(event)}>
           <h2>{draft.id ? 'Modifier le compte' : 'Nouveau compte'}</h2>
@@ -539,7 +713,7 @@ export default function PasswordVault() {
             ) : (
               <div className="vault-note-empty">
                 <h2>Notes Markdown chiffrées</h2>
-                <p>Ces fichiers restent dans le coffre local et ne sont enregistrés qu’après chiffrement.</p>
+                <p>Ces notes restent dans le coffre et ne sont enregistrées qu’après chiffrement.</p>
                 <button type="button" className="primary" onClick={createNote}>
                   Nouvelle note .md
                 </button>

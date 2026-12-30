@@ -169,8 +169,42 @@ function recentMarkdownFilesPath(): string {
 }
 
 function getPasswordVault(): PasswordVault {
-  passwordVault ??= new PasswordVault(path.join(app.getPath('userData'), 'password-vault.json'))
+  if (!passwordVault) {
+    let location: string | null = null
+    try {
+      const parsed: unknown = JSON.parse(fs.readFileSync(vaultLocationPath(), 'utf8'))
+      if (!parsed || typeof parsed !== 'object' || !('path' in parsed) ||
+        (parsed.path !== null && (typeof parsed.path !== 'string' || !path.isAbsolute(parsed.path)))) {
+        throw new Error('La configuration du coffre partagé est invalide.')
+      }
+      location = parsed.path
+    } catch (reason) {
+      if (!(reason instanceof Error && 'code' in reason && reason.code === 'ENOENT')) throw reason
+    }
+    passwordVault = new PasswordVault(location ?? localVaultPath(), location !== null)
+  }
   return passwordVault
+}
+
+function localVaultPath(): string {
+  return path.join(app.getPath('userData'), 'password-vault.json')
+}
+
+function vaultLocationPath(): string {
+  return path.join(app.getPath('userData'), 'password-vault-location.json')
+}
+
+async function setVaultLocation(location: string | null): Promise<void> {
+  await mkdir(app.getPath('userData'), { recursive: true })
+  const temporary = `${vaultLocationPath()}.${randomUUID()}.tmp`
+  try {
+    await writeFile(temporary, JSON.stringify({ path: location }), { mode: 0o600, flag: 'wx' })
+    await rename(temporary, vaultLocationPath())
+  } finally {
+    await rm(temporary, { force: true })
+  }
+  await passwordVault?.lock()
+  passwordVault = new PasswordVault(location ?? localVaultPath(), location !== null)
 }
 
 function wordpressSettingsPath(): string {
@@ -908,7 +942,33 @@ ipcMain.handle(
   (_event, markdown: string, markdownPath: string, diagrams: unknown) =>
     publishWordPressDraft(markdown, markdownPath, diagrams)
 )
-ipcMain.handle('password-vault:status', () => getPasswordVault().status())
+ipcMain.handle('password-vault:status', async () => ({
+  ...await getPasswordVault().status(),
+  ...getPasswordVault().location()
+}))
+ipcMain.handle('password-vault:open-shared', async () => {
+  const result = await dialog.showOpenDialog({ properties: ['openDirectory'] })
+  if (result.canceled || result.filePaths.length === 0) return false
+  const selected = result.filePaths[0]
+  await new PasswordVault(selected, true).status()
+  await setVaultLocation(selected)
+  return true
+})
+ipcMain.handle('password-vault:share-copy', async () => {
+  const result = await dialog.showOpenDialog({ properties: ['openDirectory'] })
+  if (result.canceled || result.filePaths.length === 0) return false
+  const target = path.join(result.filePaths[0], 'Plumelier-coffre')
+  await getPasswordVault().copyToSharedDirectory(target)
+  await setVaultLocation(target)
+  return true
+})
+ipcMain.handle('password-vault:use-local', async () => {
+  await setVaultLocation(null)
+})
+ipcMain.handle('password-vault:conflicts', () => getPasswordVault().conflictVersions())
+ipcMain.handle('password-vault:history', () => getPasswordVault().history())
+ipcMain.handle('password-vault:resolve-conflict', (_event, id: string, heads: string[]) =>
+  getPasswordVault().resolveConflict(id, heads))
 ipcMain.handle(
   'password-vault:initialize',
   (_event, masterPassword: string) => getPasswordVault().initialize(masterPassword)

@@ -2741,6 +2741,44 @@ kbd {
   font-size: 11px !important;
 }
 
+.vault-location-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.vault-shared-notice {
+  margin: 0 0 20px;
+  color: var(--text-muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.vault-history {
+  margin: 0 0 20px;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  overflow-wrap: anywhere;
+}
+
+.vault-lock-card details,
+.vault-history details {
+  margin: 12px 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow-wrap: anywhere;
+}
+
+.vault-lock-card details pre,
+.vault-history details pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .vault-error {
   margin: 12px 0;
   color: var(--danger);
