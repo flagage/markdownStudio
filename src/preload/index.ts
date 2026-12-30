@@ -122,6 +122,8 @@ contextBridge.exposeInMainWorld('workspace', {
     ipcRenderer.invoke('password-vault:initialize', masterPassword) as Promise<void>,
   passwordVaultUnlock: (masterPassword: string) =>
     ipcRenderer.invoke('password-vault:unlock', masterPassword) as Promise<void>,
+  passwordVaultReset: (masterPassword: string) =>
+    ipcRenderer.invoke('password-vault:reset', masterPassword) as Promise<void>,
   passwordVaultLock: () =>
     ipcRenderer.invoke('password-vault:lock') as Promise<void>,
   passwordVaultList: () =>

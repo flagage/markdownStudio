@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID, scrypt, createCipheriv, createDecipheriv } from 'node:crypto'
-import { access, link, mkdir, readFile, readdir, rename, unlink, writeFile } from 'node:fs/promises'
+import { access, link, mkdir, readFile, readdir, rename, rm, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
 const keyLength = 32
@@ -211,6 +211,14 @@ export class PasswordVault {
       await this.lock()
       throw reason
     }
+  }
+
+  async reset(password: string): Promise<void> {
+    if (this.shared) throw new Error('La réinitialisation d’un coffre partagé doit créer un coffre local.')
+    this.validateMasterPassword(password)
+    await this.lock()
+    await rm(this.filePath, { force: true })
+    await this.initialize(password)
   }
 
   async unlock(password: string): Promise<void> {

@@ -977,6 +977,13 @@ ipcMain.handle(
   'password-vault:unlock',
   (_event, masterPassword: string) => getPasswordVault().unlock(masterPassword)
 )
+ipcMain.handle(
+  'password-vault:reset',
+  async (_event, masterPassword: string) => {
+    await setVaultLocation(null)
+    await getPasswordVault().reset(masterPassword)
+  }
+)
 ipcMain.handle('password-vault:lock', () => getPasswordVault().lock())
 ipcMain.handle('password-vault:list', () => getPasswordVault().list())
 ipcMain.handle(

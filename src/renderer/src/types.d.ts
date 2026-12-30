@@ -147,6 +147,7 @@ interface Window {
     passwordVaultResolveConflict: (id: string, heads: string[]) => Promise<void>
     passwordVaultInitialize: (masterPassword: string) => Promise<void>
     passwordVaultUnlock: (masterPassword: string) => Promise<void>
+    passwordVaultReset: (masterPassword: string) => Promise<void>
     passwordVaultLock: () => Promise<void>
     passwordVaultList: () => Promise<PasswordVaultEntry[]>
     passwordVaultSave: (entry: Omit<PasswordVaultEntry, 'id'> & { id?: string }) =>

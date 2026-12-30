@@ -13,6 +13,30 @@ describe('PasswordVault', () => {
     if (directory) await rm(directory, { recursive: true, force: true })
   })
 
+  it('replaces a forgotten local vault with an empty vault using a new phrase', async () => {
+    directory = await mkdtemp(path.join(tmpdir(), 'plumelier-vault-reset-'))
+    const filePath = path.join(directory, 'vault.json')
+    const vault = new PasswordVault(filePath)
+    await vault.initialize('ancienne phrase secrète')
+    await vault.save({
+      service: 'Compte ancien',
+      username: 'ancien@example.test',
+      password: 'ancien-secret',
+      url: '',
+      notes: ''
+    })
+
+    await vault.reset('nouvelle phrase secrète')
+    expect(vault.list()).toEqual([])
+    await vault.lock()
+
+    const reopened = new PasswordVault(filePath)
+    await expect(reopened.unlock('ancienne phrase secrète')).rejects.toThrow('incorrecte')
+    await reopened.unlock('nouvelle phrase secrète')
+    expect(reopened.list()).toEqual([])
+    expect(reopened.listNotes()).toEqual([])
+  })
+
   it('encrypts credentials, rejects a wrong master phrase, and persists changes', async () => {
     directory = await mkdtemp(path.join(tmpdir(), 'plumelier-vault-'))
     const filePath = path.join(directory, 'vault.json')

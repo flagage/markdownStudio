@@ -150,6 +150,7 @@ describe('App document workflows', () => {
       passwordVaultResolveConflict: vi.fn(),
       passwordVaultInitialize: vi.fn(),
       passwordVaultUnlock: vi.fn(),
+      passwordVaultReset: vi.fn(),
       passwordVaultLock: vi.fn(),
       passwordVaultList: vi.fn().mockResolvedValue([]),
       passwordVaultSave: vi.fn().mockResolvedValue([]),

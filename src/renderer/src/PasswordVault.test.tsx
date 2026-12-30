@@ -15,10 +15,13 @@ describe('shared password vault', () => {
     passwordVaultUseLocal: vi.fn(),
     passwordVaultUnlock: vi.fn(),
     passwordVaultInitialize: vi.fn(),
+    passwordVaultReset: vi.fn(),
     passwordVaultLock: vi.fn(),
     passwordVaultList: vi.fn(),
     passwordVaultListNotes: vi.fn(),
     passwordVaultSave: vi.fn(),
+    passwordVaultSaveNote: vi.fn(),
+    passwordVaultDeleteNote: vi.fn(),
     passwordVaultConflicts: vi.fn(),
     passwordVaultHistory: vi.fn(),
     passwordVaultResolveConflict: vi.fn()
@@ -34,8 +37,10 @@ describe('shared password vault', () => {
     api.passwordVaultStatus.mockResolvedValue({ initialized: true, shared: false, path: '/local' })
     api.passwordVaultList.mockResolvedValue([])
     api.passwordVaultListNotes.mockResolvedValue([])
+    api.passwordVaultSaveNote.mockResolvedValue([])
     api.passwordVaultConflicts.mockResolvedValue([])
     api.passwordVaultUnlock.mockResolvedValue(undefined)
+    api.passwordVaultReset.mockResolvedValue(undefined)
     api.passwordVaultLock.mockResolvedValue(undefined)
     api.passwordVaultResolveConflict.mockResolvedValue(undefined)
   })
@@ -69,6 +74,49 @@ describe('shared password vault', () => {
       input.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
     })
   }
+
+  it('creates an untitled Markdown note without requiring a filename', async () => {
+    await act(async () => root.render(<PasswordVault />))
+    await unlock()
+    await click(button('Notes secrètes 0'))
+    await click(button('Nouvelle note .md'))
+    const content = container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Contenu Markdown de la note secrète"]')!
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(content, '# Secret')
+      content.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    api.passwordVaultSaveNote.mockImplementation(async (note) => [note])
+    await act(async () => {
+      container.querySelector<HTMLFormElement>('.vault-note-form')!.dispatchEvent(
+        new Event('submit', { bubbles: true, cancelable: true })
+      )
+    })
+    expect(api.passwordVaultSaveNote).toHaveBeenCalledWith(expect.objectContaining({
+      title: 'Sans titre',
+      content: '# Secret'
+    }))
+  })
+
+  it('recreates an empty local vault with a new master phrase', async () => {
+    await act(async () => root.render(<PasswordVault />))
+    await click(button('Réinitialiser le coffre'))
+    expect(container.textContent).toContain('Réinitialiser le coffre')
+    const inputs = container.querySelectorAll<HTMLInputElement>('#vault-master-password, #vault-master-password-confirm')
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+      setter?.call(inputs[0], 'une nouvelle phrase secrète')
+      inputs[0].dispatchEvent(new Event('input', { bubbles: true }))
+      setter?.call(inputs[1], 'une nouvelle phrase secrète')
+      inputs[1].dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () => {
+      container.querySelector<HTMLFormElement>('.vault-form')!.dispatchEvent(
+        new Event('submit', { bubbles: true, cancelable: true })
+      )
+    })
+    expect(api.passwordVaultReset).toHaveBeenCalledWith('une nouvelle phrase secrète')
+    expect(container.textContent).toContain('Coffre de mots de passe')
+  })
 
   it('switches to a selected shared vault without replacing the local vault', async () => {
     api.passwordVaultOpenShared.mockResolvedValue(true)

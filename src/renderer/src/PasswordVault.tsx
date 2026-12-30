@@ -69,6 +69,7 @@ export default function PasswordVault() {
   const [vaultSection, setVaultSection] = useState<'passwords' | 'notes'>('passwords')
   const [masterPassword, setMasterPassword] = useState('')
   const [confirmation, setConfirmation] = useState('')
+  const [resetMode, setResetMode] = useState(false)
   const [draft, setDraft] = useState<VaultDraft | null>(null)
   const [noteDraft, setNoteDraft] = useState<SecretNoteDraft | null>(null)
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null)
@@ -98,15 +99,21 @@ export default function PasswordVault() {
   async function unlockOrInitialize(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (busy) return
-    if (!initialized && masterPassword !== confirmation) {
+    if ((!initialized || resetMode) && masterPassword !== confirmation) {
       setError('Les deux phrases secrètes ne correspondent pas.')
       return
     }
     setBusy(true)
     setError(null)
     try {
-      if (initialized) await window.workspace.passwordVaultUnlock(masterPassword)
-      else await window.workspace.passwordVaultInitialize(masterPassword)
+      if (resetMode) {
+        await window.workspace.passwordVaultReset(masterPassword)
+        await checkStatus()
+      } else if (initialized) {
+        await window.workspace.passwordVaultUnlock(masterPassword)
+      } else {
+        await window.workspace.passwordVaultInitialize(masterPassword)
+      }
       setInitialized(true)
       const versions = await window.workspace.passwordVaultConflicts()
       if (versions.length > 0) {
@@ -122,6 +129,7 @@ export default function PasswordVault() {
       setEntries(savedEntries)
       setNotes(savedNotes)
       setUnlocked(true)
+      setResetMode(false)
       setMasterPassword('')
       setConfirmation('')
     } catch (reason) {
@@ -131,6 +139,18 @@ export default function PasswordVault() {
     } finally {
       setBusy(false)
     }
+  }
+
+  function beginReset() {
+    if (busy) return
+    const message = location?.shared
+      ? 'Réinitialiser créera un nouveau coffre local vide avec une nouvelle phrase secrète. Le contenu du coffre partagé ne sera pas modifié. Tous les comptes et notes du coffre local actuel seront définitivement supprimés. Continuer ?'
+      : 'Réinitialiser supprimera définitivement tous les comptes et notes du coffre local, puis créera un nouveau coffre vide avec une nouvelle phrase secrète. Cette action est irréversible. Continuer ?'
+    if (!window.confirm(message)) return
+    setResetMode(true)
+    setMasterPassword('')
+    setConfirmation('')
+    setError(null)
   }
 
   async function lockVault() {
@@ -247,11 +267,7 @@ export default function PasswordVault() {
   async function saveNote(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!noteDraft || busy) return
-    const title = noteDraft.title.trim()
-    if (!title) {
-      setError('Saisis un nom pour cette note Markdown.')
-      return
-    }
+    const title = noteDraft.title.trim() || 'Sans titre'
     setBusy(true)
     setError(null)
     try {
@@ -366,9 +382,11 @@ export default function PasswordVault() {
       <section className="vault-page">
         <div className="vault-lock-card">
           <div className="vault-lock-icon" aria-hidden="true">⌑</div>
-          <h1>{initialized ? 'Déverrouiller le coffre' : 'Créer ton coffre'}</h1>
+          <h1>{resetMode ? 'Réinitialiser le coffre' : initialized ? 'Déverrouiller le coffre' : 'Créer ton coffre'}</h1>
           <p>
-            {initialized
+            {resetMode
+              ? 'Choisis une nouvelle phrase secrète d’au moins 12 caractères. Le coffre actuel sera remplacé par un coffre local vide.'
+              : initialized
               ? 'Saisis ta phrase secrète maîtresse pour accéder à tes comptes.'
               : 'Choisis une phrase secrète d’au moins 12 caractères. Elle chiffre le coffre et ne peut pas être récupérée.'}
           </p>
@@ -386,7 +404,7 @@ export default function PasswordVault() {
               onChange={(event) => setMasterPassword(event.target.value)}
               disabled={busy}
             />
-            {!initialized && (
+            {(!initialized || resetMode) && (
               <>
                 <label htmlFor="vault-master-password-confirm">Confirmer la phrase secrète</label>
                 <input
@@ -404,13 +422,27 @@ export default function PasswordVault() {
             )}
             {error && <p className="vault-error" role="alert">{error}</p>}
             <button className="primary" type="submit" disabled={busy}>
-              {busy ? 'Un instant…' : initialized ? 'Déverrouiller' : 'Créer le coffre'}
+              {busy ? 'Un instant…' : resetMode ? 'Créer le nouveau coffre' : initialized ? 'Déverrouiller' : 'Créer le coffre'}
             </button>
           </form>
           <p className="vault-security-note">
             {location?.shared ? `Coffre partagé : ${location.path}` : 'Coffre local sur cet appareil.'} La phrase secrète n’est jamais enregistrée.
           </p>
           <div className="vault-location-actions">
+            {resetMode ? (
+              <button type="button" className="vault-secondary-button" onClick={() => {
+                setResetMode(false)
+                setMasterPassword('')
+                setConfirmation('')
+                setError(null)
+              }} disabled={busy}>
+                Annuler la réinitialisation
+              </button>
+            ) : initialized && (
+              <button type="button" className="vault-danger-button" onClick={beginReset} disabled={busy}>
+                Réinitialiser le coffre
+              </button>
+            )}
             <button type="button" className="vault-secondary-button" onClick={() => void changeLocation('open')} disabled={busy}>
               Ouvrir un coffre partagé
             </button>
@@ -662,8 +694,8 @@ export default function PasswordVault() {
                   <span className="vault-note-filename">
                     <input
                       autoFocus
-                      required
                       maxLength={200}
+                      placeholder="Sans titre"
                       value={noteDraft.title}
                       onChange={(event) => setNoteDraft((current) => current
                         ? { ...current, title: event.target.value }
