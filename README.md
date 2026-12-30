@@ -39,6 +39,7 @@ GitHub Actions runs the tests and production build on pushes and pull requests.
   `Cmd+S`. Recover drafts after an unexpected close and choose whether to reload
   or overwrite when a file changes outside Plumelier.
 - Print the active note with `Ctrl+P` or `Cmd+P`, from the File menu or toolbar.
+- Present the active note as a continuous, scrollable full-screen document with `F5`; press `Escape` or click **Quitter** to exit.
 - Customize the Plumelier logo color by clicking the logo; the choice is saved on this device.
 - Write directly in a formatted view, with a toolbar for headings, bold, italics, lists, quotes, and code blocks.
 - Insert PNG, JPEG, GIF, WebP, or BMP images from the editor toolbar; images are copied beside the Markdown document and referenced with a relative link, then displayed inline.

@@ -3712,37 +3712,38 @@ option {
   outline: none;
 }
 
-.presentation-slide {
+.presentation-content {
   flex: 1;
+  min-height: 0;
   overflow: auto;
   padding: 6vh 10vw;
   font-size: clamp(1.1rem, 2.2vw, 2rem);
   line-height: 1.5;
 }
 
-.presentation-slide h1 { font-size: 2.2em; }
-.presentation-slide h2 { font-size: 1.7em; }
-.presentation-slide h3 { font-size: 1.4em; }
-.presentation-slide p,
-.presentation-slide li,
-.presentation-slide td,
-.presentation-slide th { font-size: 1em; }
-.presentation-slide table {
+.presentation-content h1 { font-size: 2.2em; }
+.presentation-content h2 { font-size: 1.7em; }
+.presentation-content h3 { font-size: 1.4em; }
+.presentation-content p,
+.presentation-content li,
+.presentation-content td,
+.presentation-content th { font-size: 1em; }
+.presentation-content table {
   width: 100%;
   border-collapse: collapse;
   margin: 1em 0;
 }
-.presentation-slide th,
-.presentation-slide td {
+.presentation-content th,
+.presentation-content td {
   padding: 0.45em 0.7em;
   border: 1px solid var(--border);
   text-align: left;
 }
-.presentation-slide pre,
-.presentation-slide code {
+.presentation-content pre,
+.presentation-content code {
   font-family: var(--font-mono);
 }
-.presentation-slide pre {
+.presentation-content pre {
   overflow: auto;
   padding: 0.8em 1em;
   border: 1px solid var(--border);
@@ -3750,36 +3751,36 @@ option {
   background: var(--bg-subtle);
   white-space: pre-wrap;
 }
-.presentation-slide ul,
-.presentation-slide ol {
+.presentation-content ul,
+.presentation-content ol {
   padding-left: 1.4em;
 }
-.presentation-slide blockquote {
+.presentation-content blockquote {
   margin: 1em 0;
   padding: 0.4em 1em;
   border-left: 4px solid var(--accent);
   background: var(--bg-subtle);
 }
-.presentation-slide .markdown-columns {
+.presentation-content .markdown-columns {
   table-layout: fixed;
 }
-.presentation-slide .markdown-column {
+.presentation-content .markdown-column {
   vertical-align: top;
 }
-.presentation-slide .kanban-board {
+.presentation-content .kanban-board {
   max-width: 100%;
   padding: 1em 0;
 }
-.presentation-slide .kanban-column {
+.presentation-content .kanban-column {
   flex-basis: 220px;
   font-size: 0.75em;
 }
-.presentation-slide .kanban-column.is-read-only .kanban-icon-button,
-.presentation-slide .kanban-column.is-read-only .kanban-add-button,
-.presentation-slide .kanban-column.is-read-only .kanban-add-input {
+.presentation-content .kanban-column.is-read-only .kanban-icon-button,
+.presentation-content .kanban-column.is-read-only .kanban-add-button,
+.presentation-content .kanban-column.is-read-only .kanban-add-input {
   display: none;
 }
-.presentation-slide img { max-width: 100%; max-height: 60vh; }
+.presentation-content img { max-width: 100%; max-height: 60vh; }
 
 .presentation-controls {
   display: flex;

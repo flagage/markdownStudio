@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { Marked, type Tokens } from 'marked'
 import { markedColumnsExtension } from '../../shared/columnsMarkdown'
-import { splitSlides } from '../../shared/presentation'
+import { stripFrontMatter } from '../../shared/presentation'
 import { isMermaidKanban, mermaidKanbanToMarkdown } from '../../shared/kanbanMarkdown'
 import KanbanBoard from './KanbanBoard'
 import MermaidDiagram from './MermaidDiagram'
@@ -19,7 +19,7 @@ function sanitizeHtml(html: string): string {
   return doc.body.innerHTML
 }
 
-function SlideContent({ markdown }: { markdown: string }) {
+function PresentationContent({ markdown }: { markdown: string }) {
   const parts = useMemo((): Array<{ mermaid: string } | { kanban: string } | { html: string }> => {
     const diagrams: string[] = []
     const kanbanBoards: string[] = []
@@ -84,20 +84,18 @@ function SlideContent({ markdown }: { markdown: string }) {
 }
 
 export default function Presentation({ markdown, onClose }: { markdown: string; onClose: () => void }) {
-  const slides = useMemo(() => {
-    const result = splitSlides(markdown)
-    return result.length > 0 ? result : ['*Document vide*']
-  }, [markdown])
-  const [index, setIndex] = useState(0)
+  const content = stripFrontMatter(markdown)
   const rootRef = useRef<HTMLDivElement>(null)
-  const current = Math.min(index, slides.length - 1)
+  const contentRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     const root = rootRef.current
-    root?.focus()
-    void root?.requestFullscreen?.().catch(() => undefined)
+    contentRef.current?.focus()
+    void root?.requestFullscreen?.().catch((reason) => console.error('Impossible de passer en plein écran :', reason))
     return () => {
-      if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined)
+      if (document.fullscreenElement === root) {
+        void document.exitFullscreen().catch((reason) => console.error('Impossible de quitter le plein écran :', reason))
+      }
     }
   }, [])
 
@@ -112,28 +110,17 @@ export default function Presentation({ markdown, onClose }: { markdown: string; 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose()
-      else if (['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'Enter'].includes(event.key)) {
-        event.preventDefault()
-        setIndex((value) => Math.min(slides.length - 1, value + 1))
-      } else if (['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace'].includes(event.key)) {
-        event.preventDefault()
-        setIndex((value) => Math.max(0, value - 1))
-      } else if (event.key === 'Home') setIndex(0)
-      else if (event.key === 'End') setIndex(slides.length - 1)
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [slides.length, onClose])
+  }, [onClose])
 
   return (
     <div className="presentation" ref={rootRef} tabIndex={-1} role="dialog" aria-label="Mode présentation">
-      <div className="presentation-slide markdown-preview">
-        <SlideContent key={current} markdown={slides[current]} />
+      <div className="presentation-content markdown-preview" ref={contentRef} tabIndex={0}>
+        <PresentationContent markdown={content.trim() ? content : '*Document vide*'} />
       </div>
       <div className="presentation-controls">
-        <button type="button" onClick={() => setIndex(Math.max(0, current - 1))} disabled={current === 0} aria-label="Diapositive précédente">‹</button>
-        <span>{current + 1} / {slides.length}</span>
-        <button type="button" onClick={() => setIndex(Math.min(slides.length - 1, current + 1))} disabled={current === slides.length - 1} aria-label="Diapositive suivante">›</button>
         <button type="button" onClick={onClose} aria-label="Quitter la présentation">Quitter</button>
       </div>
     </div>
