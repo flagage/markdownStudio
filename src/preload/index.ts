@@ -105,7 +105,19 @@ contextBridge.exposeInMainWorld('workspace', {
     ipcRenderer.invoke('templates:create', name, content),
   deleteTemplate: (id: string) => ipcRenderer.invoke('templates:delete', id),
   passwordVaultStatus: () =>
-    ipcRenderer.invoke('password-vault:status') as Promise<{ initialized: boolean }>,
+    ipcRenderer.invoke('password-vault:status') as Promise<{ initialized: boolean; shared: boolean; path: string }>,
+  passwordVaultOpenShared: () =>
+    ipcRenderer.invoke('password-vault:open-shared') as Promise<boolean>,
+  passwordVaultShareCopy: () =>
+    ipcRenderer.invoke('password-vault:share-copy') as Promise<boolean>,
+  passwordVaultUseLocal: () =>
+    ipcRenderer.invoke('password-vault:use-local') as Promise<void>,
+  passwordVaultConflicts: () =>
+    ipcRenderer.invoke('password-vault:conflicts') as Promise<VaultConflictVersion[]>,
+  passwordVaultHistory: () =>
+    ipcRenderer.invoke('password-vault:history') as Promise<VaultConflictVersion[]>,
+  passwordVaultResolveConflict: (id: string, heads: string[]) =>
+    ipcRenderer.invoke('password-vault:resolve-conflict', id, heads) as Promise<void>,
   passwordVaultInitialize: (masterPassword: string) =>
     ipcRenderer.invoke('password-vault:initialize', masterPassword) as Promise<void>,
   passwordVaultUnlock: (masterPassword: string) =>
